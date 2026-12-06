@@ -1,0 +1,22 @@
+{
+  "environment": "bare",
+  "cxxNamespace": [
+    "app",
+    "ggtext"
+  ],
+  "apple": {
+    "moduleName": "GGText"
+  },
+  "android": {
+    "namespace": [
+      "app",
+      "ggtext"
+    ],
+    "cxxLibName": "GGText"
+  },
+  "ignorePaths": [
+    "**/node_modules",
+    "**/.build",
+    "**/.swiftpm"
+  ]
+}

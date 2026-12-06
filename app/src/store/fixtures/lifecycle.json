@@ -1,0 +1,17 @@
+[
+  { "type": "ready", "data": { "running": true, "runState": "running", "sessionPath": "/s/old.jsonl", "sessionTitle": "Old" } },
+  { "type": "queued", "data": { "count": 1, "messages": [{ "id": "m1", "text": "also this" }] } },
+  { "type": "compaction_start", "data": { "messageCount": 80 } },
+  { "type": "compaction_end", "data": { "compacted": true, "originalCount": 80, "newCount": 12 } },
+  { "type": "compaction_start", "data": { "messageCount": 3 } },
+  { "type": "compaction_end", "data": { "compacted": false, "originalCount": 3, "newCount": 3 } },
+  { "type": "queued", "data": { "count": 0, "messages": [] } },
+  { "type": "pr_card", "data": { "owner": "ken", "repo": "gg", "number": 7, "url": "https://github.com/ken/gg/pull/7" } },
+  { "type": "pr_card", "data": { "owner": "ken", "repo": "gg", "number": 7, "url": "https://github.com/ken/gg/pull/7", "after": "ship" } },
+  { "type": "security_block", "data": { "rule": "secrets", "target": ".env" } },
+  { "type": "error", "data": { "headline": "Anthropic is overloaded", "message": "529", "guidance": "Try again in a minute.", "reason": "provider" } },
+  { "type": "run_cancelling", "data": {} },
+  { "type": "run_end", "data": { "cancelled": true } },
+  { "type": "run_stopped", "data": { "source": "button" } },
+  { "type": "session_reset", "data": { "sessionPath": "/s/new.jsonl", "planTotal": 3 } }
+]

@@ -1,0 +1,43 @@
+# Competitor and reference research: kept private, never published
+research/
+.gg/
+
+# OS and editor
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# Dependencies
+node_modules/
+.pnp*
+
+# Build output and generated files
+dist/
+build/
+.build/
+.nitro/
+*.tsbuildinfo
+coverage/
+.wrangler/
+.expo/
+
+# Apple (Xcode)
+DerivedData/
+xcuserdata/
+*.xcuserstate
+ios/Pods/
+ios/build/
+
+# Logs and local env
+*.log
+.env
+.env.*
+!.env.example
+
+# Secrets and local credentials
+*.pem
+*.p12
+*.mobileprovision
+*.keystore
+phone.json

@@ -1,0 +1,37 @@
+{
+  "dependencies": {
+    "@noble/ciphers": "2.4.0",
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
+    "nitro-mmkv": "0.3.0",
+    "nitro-networking": "0.3.0",
+    "nitro-ui-cli": "0.3.0",
+    "nitro-ui-core": "0.3.0",
+    "nitro-ui-glass": "0.3.0",
+    "nitro-ui-navigation": "0.3.0",
+    "nitro-ui-renderer": "0.3.0",
+    "react": "19.3.0",
+    "app-ggplatform": "workspace:*",
+    "app-ggtext": "workspace:*"
+  },
+  "workspaces": [
+    "Modules/*"
+  ],
+  "name": "ggcoder-mobile",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "postinstall": "nitro-ui prepare",
+    "start": "nitro-ui start",
+    "ios": "nitro-ui ios",
+    "android": "nitro-ui android",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
+    "test": "bun test src",
+    "smoke:wire": "bun scripts/wire-smoke.ts ../../gg-framework-phone/packages/ggcoder/src/app-sidecar/phone-bridge/bridge.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "@types/react": "19.3.0",
+    "typescript": "7.0.2"
+  }
+}

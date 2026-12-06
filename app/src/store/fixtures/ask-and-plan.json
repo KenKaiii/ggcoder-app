@@ -1,0 +1,13 @@
+[
+  { "type": "ready", "data": { "running": false, "runState": "idle", "planMode": false } },
+  { "type": "run_start", "data": { "text": "plan it", "runState": "running" } },
+  { "type": "plan_enter", "data": { "reason": "Several files change" } },
+  { "type": "text_delta", "data": { "text": "One question first." } },
+  { "type": "ask_user", "data": { "id": "q1", "questions": [{ "id": "db", "question": "Which database?", "kind": "choice", "options": [{ "label": "Postgres", "recommended": true }, { "label": "SQLite" }] }] } },
+  { "type": "ask_user", "data": { "id": "bad", "questions": [] } },
+  { "type": "ask_user_deferred", "data": { "id": "q1" } },
+  { "type": "plan_exit", "data": { "planPath": "/p/.gg/plans/x.md", "content": "# Plan\n## Steps\n1. a\n2. b" } },
+  { "type": "run_end", "data": { "failed": false } },
+  { "type": "plan_review", "data": { "planPath": "/p/.gg/plans/x.md", "content": "# Plan\n## Steps\n1. a\n2. b" } },
+  { "type": "ready", "data": { "running": false, "runState": "idle", "openAsks": ["q2"], "openAskPrompts": [{ "id": "q2", "questions": [{ "id": "go", "question": "Ship?", "kind": "confirm" }] }], "pendingPlan": { "planPath": "/p/.gg/plans/x.md", "content": "# Plan" } } }
+]

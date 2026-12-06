@@ -1,0 +1,11 @@
+[
+  { "type": "ready", "data": { "provider": "anthropic", "model": "claude-opus-4-6", "cwd": "/p", "sessionPath": "/s/a.jsonl", "running": false, "runState": "idle", "openAsks": [], "openAskPrompts": [], "queued": { "count": 0, "messages": [] }, "planProgress": { "total": 0, "completed": [] }, "contextTokens": 1200, "pendingPlan": null, "thinkingLevel": "high", "supportedThinkingLevels": ["low", "medium", "high"] } },
+  { "type": "run_start", "data": { "text": "hi", "runState": "running", "continued": false } },
+  { "type": "thinking_delta", "data": { "text": "Let me think" } },
+  { "type": "text_delta", "data": { "text": "Hello" } },
+  { "type": "text_delta", "data": { "text": " there, " } },
+  { "type": "text_delta", "data": { "text": "Ken." } },
+  { "type": "turn_end", "data": { "turn": 1, "stopReason": "end_turn", "usage": { "inputTokens": 900, "outputTokens": 40, "cacheRead": 3000, "cacheWrite": 0 } } },
+  { "type": "agent_done", "data": { "totalTurns": 1, "totalUsage": { "inputTokens": 900, "outputTokens": 40 } } },
+  { "type": "run_end", "data": { "failed": false, "reviewPending": false } }
+]

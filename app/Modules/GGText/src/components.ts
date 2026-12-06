@@ -1,0 +1,77 @@
+import {
+  processColor,
+  registerView,
+  viewPropsSetters,
+  type ColorValue,
+  type SharedViewProps,
+} from 'nitro-ui-renderer'
+import type { FontAsset } from 'nitro-ui-renderer'
+import { Accessible } from './Accessible.nitro'
+import { RichText } from './RichText.nitro'
+import type { AccessibleRole } from './types/AccessibleRole'
+import type { TextRun } from './types/TextRun'
+
+export interface RichTextProps extends Omit<SharedViewProps, 'children'> {
+  runs: TextRun[]
+  fontSize?: number
+  lineHeightMultiple?: number
+  color?: ColorValue
+  linkColor?: ColorValue
+  codeBackground?: ColorValue
+  monoFont?: FontAsset
+  selectable?: boolean
+  numberOfLines?: number
+  onLinkPress?: (url: string) => void
+}
+
+export interface AccessibleProps extends SharedViewProps {
+  isElement?: boolean
+  label?: string
+  hint?: string
+  value?: string
+  role?: AccessibleRole
+  selected?: boolean
+  disabled?: boolean
+  expanded?: boolean
+  hidden?: boolean
+  modal?: boolean
+  onActivate?: () => void
+}
+
+declare module 'nitro-ui-renderer' {
+  interface ViewDefinitionMap {
+    GGRichText: { view: RichText; props: RichTextProps }
+    GGAccessible: { view: Accessible; props: AccessibleProps }
+  }
+}
+
+/** Styled, selectable text runs (markdown paragraphs, headings, inline code, links). */
+export const RichTextView = registerView('GGRichText', () => new RichText(), {
+  ...viewPropsSetters,
+  runs: (v, runs) => { v.runs = runs },
+  fontSize: (v, size) => { v.fontSize = size ?? 16 },
+  lineHeightMultiple: (v, m) => { v.lineHeightMultiple = m ?? 0 },
+  color: (v, c) => { v.color = c === undefined ? 0x000000ff : processColor(c) },
+  linkColor: (v, c) => { v.linkColor = c === undefined ? 0x000000ff : processColor(c) },
+  codeBackground: (v, c) => { v.codeBackground = c === undefined ? 0x00000010 : processColor(c) },
+  monoFont: (v, f) => { v.monoFont = f },
+  selectable: (v, s) => { v.selectable = s ?? true },
+  numberOfLines: (v, n) => { v.numberOfLines = n ?? 0 },
+  onLinkPress: (v, cb) => { v.onLinkPress = cb },
+})
+
+/** A container with a label, role and state for VoiceOver and TalkBack. */
+export const AccessibleView = registerView('GGAccessible', () => new Accessible(), {
+  ...viewPropsSetters,
+  isElement: (v, e) => { v.isElement = e ?? false },
+  label: (v, l) => { v.label = l },
+  hint: (v, h) => { v.hint = h },
+  value: (v, x) => { v.value = x },
+  role: (v, r) => { v.role = r ?? 'none' },
+  selected: (v, s) => { v.selected = s ?? false },
+  disabled: (v, d) => { v.disabled = d ?? false },
+  expanded: (v, e) => { v.expanded = e },
+  hidden: (v, h) => { v.hidden = h ?? false },
+  modal: (v, m) => { v.modal = m ?? false },
+  onActivate: (v, cb) => { v.onActivate = cb },
+})

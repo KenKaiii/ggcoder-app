@@ -1,0 +1,22 @@
+{
+  "environment": "bare",
+  "cxxNamespace": [
+    "app",
+    "ggplatform"
+  ],
+  "apple": {
+    "moduleName": "GGPlatform"
+  },
+  "android": {
+    "namespace": [
+      "app",
+      "ggplatform"
+    ],
+    "cxxLibName": "GGPlatform"
+  },
+  "ignorePaths": [
+    "**/node_modules",
+    "**/.build",
+    "**/.swiftpm"
+  ]
+}

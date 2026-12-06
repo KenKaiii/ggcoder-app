@@ -1,0 +1,19 @@
+[
+  { "type": "ready", "data": { "provider": "openai", "running": false, "runState": "idle" } },
+  { "type": "run_start", "data": { "text": "fix it", "runState": "running" } },
+  { "type": "text_delta", "data": { "text": "Looking at the tests." } },
+  { "type": "tool_call_start", "data": { "toolCallId": "t1", "name": "bash", "args": { "command": "pnpm test" } } },
+  { "type": "tool_call_end", "data": { "toolCallId": "t1", "result": "2 failed", "isError": false, "durationMs": 1200 } },
+  { "type": "tool_call_start", "data": { "toolCallId": "s1", "name": "subagent", "args": { "agent": "scout", "task": "find the flake" } } },
+  { "type": "tool_call_start", "data": { "toolCallId": "s2", "name": "subagent", "args": { "agent": "owl", "task": "read the logs" } } },
+  { "type": "tool_call_update", "data": { "toolCallId": "s1", "update": { "toolUseCount": 3, "currentActivity": "grep flaky" } } },
+  { "type": "tool_call_update", "data": { "toolCallId": "s1", "update": { "toolUseCount": 3, "currentActivity": "grep flaky" } } },
+  { "type": "tool_call_end", "data": { "toolCallId": "s1", "result": "found", "isError": false, "durationMs": 9000, "details": { "durationMs": 9000 } } },
+  { "type": "tool_call_end", "data": { "toolCallId": "s2", "result": "boom", "isError": true, "durationMs": 400 } },
+  { "type": "tool_call_start", "data": { "toolCallId": "i1", "name": "generate_image", "args": { "prompt": "a critter" } } },
+  { "type": "tool_call_end", "data": { "toolCallId": "i1", "result": "ok", "isError": false, "durationMs": 10, "details": { "imagePreviews": [{ "mediaType": "image/png", "base64": "iVBORw0K", "path": "/tmp/c.png" }] } } },
+  { "type": "turn_end", "data": { "turn": 1, "stopReason": "tool_use", "usage": { "inputTokens": 100, "outputTokens": 20 } } },
+  { "type": "text_delta", "data": { "text": "Fixed both." } },
+  { "type": "turn_end", "data": { "turn": 2, "stopReason": "end_turn", "usage": { "inputTokens": 200, "outputTokens": 30 } } },
+  { "type": "run_end", "data": { "failed": false } }
+]

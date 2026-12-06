@@ -1,0 +1,148 @@
+// The Studio palette from the desktop (gg-app/src/App.css, Studio palette),
+// for both appearances. See DESIGN.md › Tokens.
+
+export type ThemeName = 'dark' | 'light'
+
+export interface Palette {
+  /** The screen. */
+  glass: string
+  /** Grouped things, one step lighter. */
+  panel: string
+  /** The composer and inputs. */
+  field: string
+  /** Sheets and menus. */
+  raised: string
+  /** Pressed rows and the user's bubble. */
+  wash: string
+  /** Selected rows. */
+  washStrong: string
+  hairline: string
+  /** A visible edge for outlines: the prompt box, chips and rows. */
+  border: string
+  codeBg: string
+  text: string
+  textSecondary: string
+  textMuted: string
+  textDim: string
+  /** The brightest ink: work going on now, and the primary fill. */
+  bright: string
+  onBright: string
+  /** The one hue: fresh text, a session that needs you, Send. */
+  heat: string
+  onHeat: string
+  error: string
+  success: string
+  /** Fills that must be solid (contrast checks composite the washes over glass). */
+  backdrop: string
+}
+
+export const palettes: Readonly<Record<ThemeName, Palette>> = {
+  dark: {
+    glass: '#16171c',
+    panel: '#27282b',
+    field: '#1f2023',
+    raised: '#2a2b2f',
+    wash: 'rgba(223, 229, 235, 0.08)',
+    washStrong: 'rgba(223, 229, 235, 0.1)',
+    hairline: 'rgba(223, 229, 235, 0.08)',
+    border: 'rgba(223, 229, 235, 0.2)',
+    codeBg: 'rgba(0, 0, 0, 0.22)',
+    text: '#dfe5eb',
+    textSecondary: '#bcc3cc',
+    textMuted: '#9da5af',
+    textDim: '#8e96a1',
+    bright: '#fbfcfd',
+    onBright: '#14161a',
+    heat: '#ff7a59',
+    onHeat: '#14161a',
+    error: '#ff7d70',
+    success: '#7fdc95',
+    backdrop: '#16171c',
+  },
+  light: {
+    glass: '#e9ecef',
+    panel: '#f3f5f6',
+    field: '#eceef1',
+    raised: '#f8f9fa',
+    wash: 'rgba(10, 20, 40, 0.06)',
+    washStrong: 'rgba(10, 20, 40, 0.09)',
+    hairline: 'rgba(10, 20, 40, 0.1)',
+    border: 'rgba(10, 20, 40, 0.2)',
+    codeBg: 'rgba(10, 20, 40, 0.05)',
+    text: '#14171b',
+    textSecondary: '#333a42',
+    textMuted: '#4f5761',
+    // A step darker than the desktop's #59616b, which measures 4.42:1 on a selected row.
+    textDim: '#565e68',
+    bright: '#07090b',
+    onBright: '#f6f7f9',
+    heat: '#b23a1c',
+    onHeat: '#ffffff',
+    error: '#b8241a',
+    success: '#1a6c33',
+    backdrop: '#e9ecef',
+  },
+}
+
+export const type = {
+  caption: 11,
+  meta: 12,
+  body: 14,
+  read: 15,
+  title: 16,
+  large: 20,
+  /** Line heights as multiples of the size. */
+  readLeading: 1.45,
+  controlLeading: 1.3,
+} as const
+
+export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24, gutter: 16, row: 44 } as const
+
+export const radius = { bubble: 18, composer: 22, panel: 14, control: 10, pill: 999 } as const
+
+export const motion = {
+  fastMs: 150,
+  mediumMs: 260,
+  /** A streamed word cools from heat to text (Studio.css --dur-heat). */
+  heatMs: 900,
+  /** ASCII cells cool (ascii-heat.ts HEAT_COOL_S). */
+  asciiCoolMs: 700,
+} as const
+
+/** `#rrggbb` or `rgba(r, g, b, a)` → [r, g, b, a] (0-255, 0-1). */
+export function parseColor(c: string): [number, number, number, number] {
+  const hex = /^#([0-9a-f]{6})$/i.exec(c)?.[1]
+  if (hex) return [0, 2, 4].map((k) => parseInt(hex.slice(k, k + 2), 16)).concat(1) as [number, number, number, number]
+  const m = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)$/i.exec(c)
+  if (!m) throw new Error(`unsupported colour ${c}`)
+  return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Number(m[4])]
+}
+
+const hex2 = (n: number) => Math.round(Math.max(0, Math.min(255, n))).toString(16).padStart(2, '0')
+
+/** `a` mixed `t` of the way to `b`, as `#rrggbb` (alpha composited over nothing: both solid). */
+export function mix(a: string, b: string, t: number): string {
+  const x = parseColor(a)
+  const y = parseColor(b)
+  const k = Math.max(0, Math.min(1, t))
+  return `#${[0, 1, 2].map((i) => hex2(x[i]! + (y[i]! - x[i]!) * k)).join('')}`
+}
+
+/** A translucent colour as the solid it reads as over `under`. */
+export function over(top: string, under: string): string {
+  const [r, g, b, a] = parseColor(top)
+  const [ur, ug, ub] = parseColor(under)
+  return `#${[r * a + ur * (1 - a), g * a + ug * (1 - a), b * a + ub * (1 - a)].map(hex2).join('')}`
+}
+
+function luminance(c: string): number {
+  const [r, g, b] = parseColor(c).map((v, i) => (i < 3 ? v / 255 : v)) as [number, number, number, number]
+  const lin = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+}
+
+/** WCAG 2.2 contrast ratio between two solid colours. */
+export function contrast(a: string, b: string): number {
+  const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m) as [number, number]
+  return (x + 0.05) / (y + 0.05)
+}

@@ -1,0 +1,14 @@
+[
+  { "type": "ready", "data": { "running": false } },
+  { "type": "run_start", "data": {} },
+  { "type": "text_delta", "data": { "text": "Narration before tools. " } },
+  { "type": "hook_armed", "data": { "kind": "ideal", "armed": true } },
+  { "type": "text_delta", "data": { "text": "Draft final answer" } },
+  { "type": "hook", "data": { "kind": "ideal" } },
+  { "type": "hook", "data": { "kind": "ideal" } },
+  { "type": "text_delta", "data": { "text": "Better final answer" } },
+  { "type": "hook_armed", "data": { "kind": "ideal", "armed": false } },
+  { "type": "hook", "data": { "kind": "loop_break" } },
+  { "type": "stream_rule_triggered", "data": { "rules": ["no-todo"] } },
+  { "type": "run_end", "data": {} }
+]

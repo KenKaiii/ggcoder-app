@@ -1,0 +1,7 @@
+{
+  "name": "GGCoder",
+  "modules": [
+    "Modules/*",
+    "node_modules/nitro-ui-glass"
+  ]
+}
