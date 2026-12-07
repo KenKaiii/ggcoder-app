@@ -7,6 +7,7 @@ import {
 } from 'nitro-ui-renderer'
 import type { FontAsset } from 'nitro-ui-renderer'
 import { Accessible } from './Accessible.nitro'
+import { KeyboardDock } from './KeyboardDock.nitro'
 import { RichText } from './RichText.nitro'
 import type { AccessibleRole } from './types/AccessibleRole'
 import type { TextRun } from './types/TextRun'
@@ -22,6 +23,10 @@ export interface RichTextProps extends Omit<SharedViewProps, 'children'> {
   selectable?: boolean
   numberOfLines?: number
   onLinkPress?: (url: string) => void
+}
+
+export interface KeyboardDockProps extends SharedViewProps {
+  gap?: number
 }
 
 export interface AccessibleProps extends SharedViewProps {
@@ -42,6 +47,7 @@ declare module 'nitro-ui-renderer' {
   interface ViewDefinitionMap {
     GGRichText: { view: RichText; props: RichTextProps }
     GGAccessible: { view: Accessible; props: AccessibleProps }
+    GGKeyboardDock: { view: KeyboardDock; props: KeyboardDockProps }
   }
 }
 
@@ -74,4 +80,10 @@ export const AccessibleView = registerView('GGAccessible', () => new Accessible(
   hidden: (v, h) => { v.hidden = h ?? false },
   modal: (v, m) => { v.modal = m ?? false },
   onActivate: (v, cb) => { v.onActivate = cb },
+})
+
+/** Keeps its content above the software keyboard, tracked natively: no JavaScript work per keyboard frame. */
+export const KeyboardDockView = registerView('GGKeyboardDock', () => new KeyboardDock(), {
+  ...viewPropsSetters,
+  gap: (v, g) => { v.gap = g ?? 0 },
 })

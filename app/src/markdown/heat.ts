@@ -18,7 +18,8 @@ export function heatSpans(marks: readonly StreamMark[] | undefined, textLength: 
   if (!marks?.length) return []
   const spans: HeatSpan[] = []
   for (const m of marks) {
-    const cooling = wordCooling(now - m.at, heatMs)
+    // Quarter steps: a colour that moves every tick reads as noise, not a glow.
+    const cooling = Math.round(wordCooling(now - m.at, heatMs) * 4) / 4
     if (cooling >= 1) continue
     spans.push({ fromEnd: textLength - m.from, cooling })
   }
@@ -29,11 +30,18 @@ export function heatSpans(marks: readonly StreamMark[] | undefined, textLength: 
 export function heatRuns(runs: readonly Run[], spans: readonly HeatSpan[], heat: string, text: string): (Run & { color?: string })[] {
   if (spans.length === 0) return runs as Run[]
   const total = runs.reduce((n, r) => n + r.text.length, 0)
-  // Each rendered char's colour: the newest span that covers it.
+  // Each rendered char's colour: the newest span that covers it. One mix per span, not per char.
+  const mixed = new Map<HeatSpan, string>()
   const colorAt = (fromEnd: number): string | undefined => {
     let best: HeatSpan | undefined
     for (const s of spans) if (fromEnd <= s.fromEnd && (!best || s.fromEnd < best.fromEnd)) best = s
-    return best ? mix(heat, text, best.cooling) : undefined
+    if (!best) return undefined
+    let color = mixed.get(best)
+    if (color === undefined) {
+      color = mix(heat, text, best.cooling)
+      mixed.set(best, color)
+    }
+    return color
   }
   const out: (Run & { color?: string })[] = []
   let pos = 0

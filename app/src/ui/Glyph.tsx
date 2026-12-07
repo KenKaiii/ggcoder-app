@@ -2,6 +2,7 @@
 import { Image, View } from 'nitro-ui-renderer'
 import { useTheme } from '../theme'
 import { icons } from './icons'
+import { PixelIcon } from './PixelIcon'
 import { Breathe } from './Motion'
 import { Txt } from './Txt'
 
@@ -35,11 +36,12 @@ export function Glyph({ status, size = 16 }: { status: GlyphStatus; size?: numbe
   const t = useTheme()
   const box = { width: size, height: size, alignItems: 'center' as const, justifyContent: 'center' as const }
   if (status === 'run') return <View layout={box}><Ring size={size} /></View>
-  const char = status === 'ask' ? '?' : status === 'ok' ? '✓' : status === 'bad' || status === 'stop' ? '×' : ''
-  const color = status === 'ask' ? t.c.heat : status === 'ok' ? t.c.textSecondary : t.c.textDim
+  if (status === 'ok') return <View layout={box}><PixelIcon name="check" px={2} color={t.c.textSecondary} /></View>
+  if (status === 'bad' || status === 'stop') return <View layout={box}><PixelIcon name="cross" px={2} color={t.c.textDim} /></View>
+  const char = status === 'ask' ? '?' : ''
   return (
     <View layout={box}>
-      <Txt mono variant="body" color={color} lineHeight={size}>{char}</Txt>
+      <Txt mono variant="body" color={status === 'ask' ? t.c.heat : t.c.textDim} lineHeight={size}>{char}</Txt>
     </View>
   )
 }

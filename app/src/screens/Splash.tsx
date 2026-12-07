@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AnimationCurve, View, type ViewRef } from 'nitro-ui-renderer'
+import { AnimationCurve, TextInput, View, type TextInputRef, type ViewRef } from 'nitro-ui-renderer'
 import { AccessibleView, RichTextView } from 'app-ggtext'
 import { createAsciiHeat, heatRuns, stepAsciiHeat } from '../ascii/heat'
 import { clipAt, splashFrames, SPLASH_OUT_S } from '../ascii/splash'
@@ -23,6 +23,16 @@ export function Splash({ ready, onDone }: { ready: boolean; onDone: () => void }
   const [levels, setLevels] = useState<Uint8Array>(() => new Uint8Array(frames.settled.length))
   const host = useRef<ViewRef>(null)
   const heat = useRef(createAsciiHeat())
+  const warm = useRef<TextInputRef>(null)
+
+  // Show and hide the keyboard once, under the splash, so the first real show in the chat is fast.
+  useEffect(() => {
+    const up = setTimeout(() => {
+      warm.current?.focus()
+      setTimeout(() => warm.current?.blur(), 350)
+    }, 300)
+    return () => clearTimeout(up)
+  }, [])
 
   useEffect(() => {
     // Primed blank so every settled cell starts hot, as if it had just condensed.
@@ -72,6 +82,7 @@ export function Splash({ ready, onDone }: { ready: boolean; onDone: () => void }
       layout={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' }}
       style={{ background: t.c.glass }}
     >
+      <TextInput ref={warm} layout={{ position: 'absolute', width: 1, height: 1 }} style={{ opacity: 0 }} />
       <AccessibleView isElement label="GG Coder" role="image">
         <RichTextView
           runs={runs}

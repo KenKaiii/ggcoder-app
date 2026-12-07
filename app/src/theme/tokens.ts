@@ -110,7 +110,18 @@ export const motion = {
 } as const
 
 /** `#rrggbb` or `rgba(r, g, b, a)` → [r, g, b, a] (0-255, 0-1). */
+const parsed = new Map<string, [number, number, number, number]>()
+
 export function parseColor(c: string): [number, number, number, number] {
+  const known = parsed.get(c)
+  if (known) return known
+  const rgba = parseColorUncached(c)
+  if (parsed.size > 512) parsed.clear()
+  parsed.set(c, rgba)
+  return rgba
+}
+
+function parseColorUncached(c: string): [number, number, number, number] {
   const hex = /^#([0-9a-f]{6})$/i.exec(c)?.[1]
   if (hex) return [0, 2, 4].map((k) => parseInt(hex.slice(k, k + 2), 16)).concat(1) as [number, number, number, number]
   const m = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)$/i.exec(c)
@@ -118,14 +129,16 @@ export function parseColor(c: string): [number, number, number, number] {
   return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Number(m[4])]
 }
 
-const hex2 = (n: number) => Math.round(Math.max(0, Math.min(255, n))).toString(16).padStart(2, '0')
+// A lookup table: Hermes runs radix conversion (toString(16)) on the slow path, and this runs per colour.
+const HEX2 = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'))
+const hex2 = (n: number) => HEX2[Math.round(Math.max(0, Math.min(255, n)))]!
 
 /** `a` mixed `t` of the way to `b`, as `#rrggbb` (alpha composited over nothing: both solid). */
 export function mix(a: string, b: string, t: number): string {
   const x = parseColor(a)
   const y = parseColor(b)
   const k = Math.max(0, Math.min(1, t))
-  return `#${[0, 1, 2].map((i) => hex2(x[i]! + (y[i]! - x[i]!) * k)).join('')}`
+  return `#${hex2(x[0]! + (y[0]! - x[0]!) * k)}${hex2(x[1]! + (y[1]! - x[1]!) * k)}${hex2(x[2]! + (y[2]! - x[2]!) * k)}`
 }
 
 /** A translucent colour as the solid it reads as over `under`. */

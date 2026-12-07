@@ -11,6 +11,7 @@ import { Tap } from '../ui/Tap'
 import { Txt } from '../ui/Txt'
 import type { Project } from './Drawer'
 import type { ChatAgentId } from '../wire/protocol'
+import { tapToDismissKeyboard } from '../ui/dismissKeyboard'
 
 type Mode = 'code' | 'chat' | 'goal'
 
@@ -22,6 +23,7 @@ const CHAT_AGENTS: { id: ChatAgentId; label: string; detail: string }[] = [
 
 /** Start something: code in a project, a chat, or a goal. */
 export function NewSessionSheet() {
+  const dismiss = useMemo(tapToDismissKeyboard, [])
   const t = useTheme()
   const nav = useNav()
   const store = useStore()
@@ -83,6 +85,7 @@ export function NewSessionSheet() {
         </View>
         {error && <Txt variant="meta" tone="error">{error}</Txt>}
       </View>
+      <View layout={{ flex: 1 }} gestureRecognizers={dismiss}>
       <ScrollView layout={{ flex: 1 }}>
         <ScrollViewContent layout={{ paddingHorizontal: t.space.gutter, paddingVertical: t.space.md, gap: 2 }}>
           {mode === 'code' && (
@@ -109,8 +112,7 @@ export function NewSessionSheet() {
                     <Critter path={p.path} size={20} active={on} />
                     <View layout={{ flex: 1 }}>
                       <Txt variant="body" tone={on ? 'bright' : 'text'} numberOfLines={1}>{p.name}</Txt>
-                      <Txt variant="caption" tone="textDim" mono numberOfLines={1}>{p.path}</Txt>
-                    </View>
+                      </View>
                     <Txt variant="caption" tone="textDim">{p.lastActiveDisplay}</Txt>
                   </Tap>
                 )
@@ -135,6 +137,7 @@ export function NewSessionSheet() {
           )}
         </ScrollViewContent>
       </ScrollView>
+      </View>
       <View layout={{ paddingHorizontal: t.space.gutter, paddingVertical: t.space.md }}>
         <Button
           label={mode === 'goal' ? 'Set up a goal' : mode === 'chat' ? 'Start chat' : chosen ? `Start in ${projects?.find((p) => p.path === chosen)?.name ?? 'project'}` : 'Choose a project'}

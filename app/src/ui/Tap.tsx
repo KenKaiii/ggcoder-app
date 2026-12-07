@@ -1,8 +1,8 @@
 import { useMemo, useRef, type ReactNode } from 'react'
 import {
-  AnimationCurve,
   GestureRecognizerState,
   LongPressGestureRecognizer,
+  TapGestureRecognizer,
   type SharedStyleProps,
   type ViewProps,
   type ViewRef,
@@ -28,38 +28,34 @@ export interface TapProps {
   children?: ReactNode
 }
 
-/** Anything tappable: press feedback by opacity (no lift), a hit area of at least 44 pt, and its role spoken. */
+/** Anything tappable: a hit area of at least 44 pt and its role spoken. A tap recognizer, so drags still scroll. */
 export function Tap({ onPress, onLongPress, label, hint, role = 'button', selected, disabled, expanded, haptic: feel, layout, style, children }: TapProps) {
-  const pressed = useRef(false)
+  // A hold that fires also lifts as a tap; this flag keeps that lift from pressing too.
+  const holding = useRef(false)
   const gestures = useMemo(() => {
     if (disabled) return []
-    const press = new LongPressGestureRecognizer()
-    press.minimumPressDuration = 0
-    press.allowableMovement = 12
-    press.onLongPress = (r, view) => {
-      const fade = (to: number) => view.animate(0.12, AnimationCurve.EaseOut, () => (view.opacity = to)).startAnimation()
-      if (r.state === GestureRecognizerState.Began) {
-        pressed.current = true
-        fade(0.55)
-      } else if (r.state === GestureRecognizerState.Ended || r.state === GestureRecognizerState.Cancelled || r.state === GestureRecognizerState.Failed) {
-        fade(1)
-        if (r.state === GestureRecognizerState.Ended && pressed.current) {
-          if (feel) haptic(feel)
-          onPress?.()
-        }
-        pressed.current = false
+    // A tap, not a press: a press claims the touch on contact and stops a scroll that starts over the row.
+    const press = new TapGestureRecognizer()
+    press.onTap = () => {
+      if (holding.current) {
+        holding.current = false
+        return
       }
+      if (feel) haptic(feel)
+      onPress?.()
     }
-    const list = [press]
+    const list: (TapGestureRecognizer | LongPressGestureRecognizer)[] = [press]
     if (onLongPress) {
       const hold = new LongPressGestureRecognizer()
       hold.minimumPressDuration = 0.45
       hold.onLongPress = (r) => {
-        if (r.state !== GestureRecognizerState.Began) return
-        // The press that turned into a hold isn't a tap any more.
-        pressed.current = false
-        haptic('medium')
-        onLongPress()
+        if (r.state === GestureRecognizerState.Began) {
+          holding.current = true
+          haptic('medium')
+          onLongPress()
+        } else if (r.state === GestureRecognizerState.Cancelled || r.state === GestureRecognizerState.Failed) {
+          holding.current = false
+        }
       }
       list.push(hold)
     }

@@ -86,7 +86,7 @@ function AssistantRow({ item }: { item: Extract<Item, { kind: 'assistant' }> }) 
   const warm = spans.length > 0
   useEffect(() => {
     if (!warm) return
-    const timer = setInterval(() => setNow(Date.now()), 90)
+    const timer = setInterval(() => setNow(Date.now()), 150)
     return () => clearInterval(timer)
   }, [warm, item.text.length])
   return <Markdown text={item.text} heat={spans} />

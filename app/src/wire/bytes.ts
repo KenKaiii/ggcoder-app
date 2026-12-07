@@ -133,15 +133,31 @@ export function fromB64url(s: unknown, len?: number): Uint8Array | null {
   return b
 }
 
+// Lookup tables: Hermes radix conversion (toString/parseInt with a radix) is slow per byte.
+const HEX = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'))
+
 export function toHex(b: Uint8Array): string {
   let s = ''
-  for (const x of b) s += x.toString(16).padStart(2, '0')
+  for (const x of b) s += HEX[x]
   return s
+}
+
+/** A hex digit's value, or -1 when it isn't one. */
+function nibble(c: number): number {
+  if (c >= 48 && c <= 57) return c - 48
+  if (c >= 97 && c <= 102) return c - 87
+  if (c >= 65 && c <= 70) return c - 55
+  return -1
 }
 
 export function fromHex(h: string): Uint8Array {
   const out = new Uint8Array(h.length / 2)
-  for (let i = 0; i < out.length; i++) out[i] = parseInt(h.slice(i * 2, i * 2 + 2), 16)
+  for (let i = 0; i < out.length; i++) {
+    const hi = nibble(h.charCodeAt(i * 2))
+    const lo = nibble(h.charCodeAt(i * 2 + 1))
+    // Anything odd keeps parseInt's exact behaviour.
+    out[i] = hi >= 0 && lo >= 0 ? hi * 16 + lo : parseInt(h.slice(i * 2, i * 2 + 2), 16)
+  }
   return out
 }
 

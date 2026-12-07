@@ -47,5 +47,7 @@
 	</dict>
 	<key>UILaunchStoryboardName</key>
 	<string>launch_screen</string>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
 </dict>
 </plist>

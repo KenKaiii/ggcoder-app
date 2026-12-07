@@ -49,3 +49,12 @@ describe('colour helpers', () => {
     expect(contrast('#000000', '#ffffff')).toBeCloseTo(21, 5)
   })
 })
+
+describe('mix output', () => {
+  test('hex channels round and clamp exactly as before', () => {
+    expect(mix('#000000', '#ffffff', 0.5)).toBe('#808080')
+    expect(mix('#102030', '#f0e0d0', 0)).toBe('#102030')
+    expect(mix('#102030', '#f0e0d0', 1)).toBe('#f0e0d0')
+    expect(mix('#000000', '#ffffff', 2)).toBe('#ffffff')
+  })
+})

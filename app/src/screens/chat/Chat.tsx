@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { createListDataSource, List, View, useKeyboardInset, useSafeAreaInsets, type ListRenderers } from 'nitro-ui-renderer'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { createListDataSource, List, View, useSafeAreaInsets, type ListRenderers } from 'nitro-ui-renderer'
+import { KeyboardDockView } from 'app-ggtext'
 import { useNav } from '../../navigation'
 import { useApp, useStore } from '../../store/context'
 import type { OpenSession } from '../../store/app'
@@ -8,6 +9,7 @@ import { useTheme } from '../../theme'
 import { Button, IconButton } from '../../ui/Button'
 import { Glyph } from '../../ui/Glyph'
 import { Breathe, ProgressSweep } from '../../ui/Motion'
+import { tapToDismissKeyboard } from '../../ui/dismissKeyboard'
 import { Tap } from '../../ui/Tap'
 import { Txt } from '../../ui/Txt'
 import { linkLine } from '../Drawer'
@@ -181,12 +183,23 @@ function Empty({ onNew }: { onNew: () => void }) {
   )
 }
 
+/** Lifts the composer above the keyboard on the native side, so the keyboard's frames never reach React. */
+function ComposerDock({ composer, sessionKey }: { composer: RefObject<ComposerHandle | null>; sessionKey: string }) {
+  const t = useTheme()
+  const insets = useSafeAreaInsets()
+  return (
+    <KeyboardDockView gap={t.space.sm} layout={{ paddingBottom: insets.bottom }}>
+      <Composer ref={composer} sessionKey={sessionKey} />
+    </KeyboardDockView>
+  )
+}
+
 export function ChatScreen({ onMenu }: { onMenu: () => void }) {
   const t = useTheme()
   const nav = useNav()
   const store = useStore()
   const insets = useSafeAreaInsets()
-  const keyboard = useKeyboardInset()
+  const dismiss = useMemo(tapToDismissKeyboard, [])
   const sessionKey = useApp((s) => s.currentKey)
   const session = useApp((s) => (s.currentKey ? s.sessions[s.currentKey] : undefined))
   const needsYou = useApp((s) => s.live.some((l) => l.status === 'ask' && l.sessionPath !== (s.currentKey ? s.sessions[s.currentKey]?.sessionPath : null)))
@@ -258,14 +271,16 @@ export function ChatScreen({ onMenu }: { onMenu: () => void }) {
               <Txt variant="meta" tone="textDim">Opening the session…</Txt>
             </View>
           ) : (
-            <List
-              dataSource={source}
-              renderers={renderers}
-              anchorItem={{ type: 'live', key: `live${anchorTick}`, alignment: 1 }}
-              estimatedItemSize={80}
-              contentPadding={{ top: t.space.sm, bottom: t.space.sm }}
-              layout={{ flex: 1 }}
-            />
+            <View layout={{ flex: 1 }} gestureRecognizers={dismiss}>
+              <List
+                dataSource={source}
+                renderers={renderers}
+                anchorItem={{ type: 'live', key: `live${anchorTick}`, alignment: 1 }}
+                estimatedItemSize={80}
+                contentPadding={{ top: t.space.sm, bottom: t.space.sm }}
+                layout={{ flex: 1 }}
+              />
+            </View>
           )}
           {view?.planReview && (
             <Tap
@@ -292,9 +307,7 @@ export function ChatScreen({ onMenu }: { onMenu: () => void }) {
             </Tap>
           )}
           <GoalStrip sessionKey={sessionKey} />
-          <View layout={{ paddingBottom: Math.max(insets.bottom, keyboard > 0 ? keyboard + t.space.sm : 0) }}>
-            <Composer ref={composer} sessionKey={sessionKey} />
-          </View>
+          <ComposerDock composer={composer} sessionKey={sessionKey} />
         </Ctx.Provider>
       )}
     </View>
