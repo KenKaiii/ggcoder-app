@@ -2,15 +2,28 @@
 // the sessions it has open. Screens read it through `useApp`; actions talk to
 // the computer through the link.
 import type { Credentials, LinkStatus, Reply } from '../wire/link'
-import type { PhoneLiveSession, PhoneMachine, PhoneOpenSessionResponse, WorkspaceMode, ChatAgentId } from '../wire/protocol'
+import type {
+  ChatAgentId,
+  HttpMethod,
+  PhoneLiveSession,
+  PhoneMachine,
+  PhoneOpenSessionResponse,
+  PlayChannel,
+  PlayChannelState,
+  PlayChannelUpdateInput,
+  PlayCoderState,
+  PlayRequest,
+  PlayState,
+  PlayWatch,
+  WorkspaceMode,
+} from '../wire/protocol'
 import { itemsFromHistory, type HistoryEntry } from './history'
+import { allWatch, folderName, projectWatchOf, type PlayAt } from './play'
 import {
-  addShellRow,
   addUserMessage,
   answerAsk,
   clearElicit,
   closePlanReview,
-  failShellRow,
   reduceSession,
   skipAsk,
   withHistory,
@@ -26,9 +39,10 @@ export interface LinkLike {
   stop(): void
   onStatus(cb: (s: LinkStatus) => void): () => void
   onLive(cb: (sessions: PhoneLiveSession[]) => void): () => void
+  onPlay(cb: (state: PlayState) => void): () => void
   onOnline(cb: () => void): () => void
-  request<T = unknown>(method: 'GET' | 'POST' | 'DELETE', path: string, opts?: { session?: string; body?: unknown; timeoutMs?: number }): Promise<Reply<T>>
-  call<T = unknown>(method: 'GET' | 'POST' | 'DELETE', path: string, opts?: { session?: string; body?: unknown; timeoutMs?: number }): Promise<T>
+  request<T = unknown>(method: HttpMethod, path: string, opts?: { session?: string; body?: unknown; timeoutMs?: number }): Promise<Reply<T>>
+  call<T = unknown>(method: HttpMethod, path: string, opts?: { session?: string; body?: unknown; timeoutMs?: number }): Promise<T>
   subscribe(session: string, cb: (type: string, data: unknown) => void): () => void
 }
 
@@ -53,6 +67,8 @@ export interface OpenSession {
   cwd: string
   mode: WorkspaceMode
   chatAgent?: ChatAgentId
+  /** The Play thread it is: its channel, and the coder's project (null: the captain). */
+  play?: PlayAt
   view: SessionView
   /** Opening, or reopening after a reconnect. */
   opening: boolean
@@ -65,16 +81,36 @@ export interface AppState {
   linkReason: string | null
   machine: PhoneMachine | null
   live: PhoneLiveSession[]
+  /** Play's channels, coders and open requests; null until the computer sends them. */
+  play: PlayState | null
+  /** Why Play couldn't load, until it does. */
+  playError: string | null
   sessions: Record<string, OpenSession>
   currentKey: string | null
 }
+
+/** A new channel's draft: its name, projects, and any project's own watchers. */
+export interface ChannelDraft {
+  name: string
+  folders: string[]
+  /** Projects that don't watch both CI and PRs. */
+  watches?: Record<string, PlayWatch>
+}
+
+const BOTH: PlayWatch = { ci: true, pr: true }
+const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
 /** What the desktop sends with an accepted plan (gg-app/src/chat-title.ts). */
 export const IMPLEMENT_PLAN_PROMPT = 'The plan has been approved. Implement it now, following each step in order.'
 
 let keySeq = 0
 
+/** Local images kept read: each is up to a few MB. */
+const IMAGES_KEEP = 8
+
 export class AppStore {
+  /** Images replies showed lately, by session and path. */
+  private images = new Map<string, Promise<string>>()
   private state: AppState
   private listeners = new Set<() => void>()
   private link: LinkLike | null = null
@@ -91,6 +127,8 @@ export class AppStore {
       linkReason: null,
       machine: paired?.machine ?? null,
       live: [],
+      play: null,
+      playError: null,
       sessions: {},
       currentKey: null,
     }
@@ -146,6 +184,7 @@ export class AppStore {
         if (status === 'unpaired') this.forget(link.reason)
       }),
       link.onLive((live) => this.set({ live })),
+      link.onPlay((play) => this.set({ play, playError: null })),
       link.onOnline(() => void this.reopenAll()),
     ]
     this.set({ link: link.status, linkReason: link.reason, machine: link.machine ?? this.state.machine })
@@ -165,7 +204,7 @@ export class AppStore {
   private forget(reason: string | null): void {
     this.detach()
     this.deps.saveCredentials(null)
-    this.set({ paired: null, link: 'unpaired', linkReason: reason, machine: null, live: [], sessions: {}, currentKey: null })
+    this.set({ paired: null, link: 'unpaired', linkReason: reason, machine: null, live: [], play: null, playError: null, sessions: {}, currentKey: null })
   }
 
   /** Settings › Unpair: tell the computer, then forget it either way. */
@@ -185,10 +224,11 @@ export class AppStore {
 
   // ── sessions ──
   /** Open a conversation (or start one): it becomes the current chat. */
-  async openSession(target: { sessionPath?: string; cwd?: string; mode?: WorkspaceMode; chatAgent?: ChatAgentId }): Promise<string> {
-    const existing = target.sessionPath
-      ? Object.values(this.state.sessions).find((s) => s.sessionPath === target.sessionPath)
-      : undefined
+  async openSession(target: { sessionPath?: string; cwd?: string; mode?: WorkspaceMode; chatAgent?: ChatAgentId; play?: PlayAt }): Promise<string> {
+    const captainOf = target.play && !target.play.project ? target.play.channelId : null
+    const existing = Object.values(this.state.sessions).find(
+      (s) => (target.sessionPath && s.sessionPath === target.sessionPath) || (captainOf !== null && s.play?.channelId === captainOf && !s.play.project),
+    )
     if (existing) {
       this.set({ currentKey: existing.key })
       return existing.key
@@ -201,6 +241,7 @@ export class AppStore {
       cwd: target.cwd ?? '',
       mode: target.mode ?? 'code',
       ...(target.chatAgent ? { chatAgent: target.chatAgent } : {}),
+      ...(target.play ? { play: target.play } : {}),
       view: emptySession(''),
       opening: true,
       error: null,
@@ -302,12 +343,27 @@ export class AppStore {
   }
 
   /** A route in this session. */
-  async callIn<T = unknown>(key: string, method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown, timeoutMs?: number): Promise<T> {
+  async callIn<T = unknown>(key: string, method: HttpMethod, path: string, body?: unknown, timeoutMs?: number): Promise<T> {
     return this.connected.call<T>(method, path, {
       session: this.sessionId(key),
       ...(body !== undefined ? { body } : {}),
       ...(timeoutMs !== undefined ? { timeoutMs } : {}),
     })
+  }
+
+  /** A local image a reply shows (`![](shot.png)`), read on the computer and downscaled there, as a data URL. */
+  readImage(key: string, path: string): Promise<string> {
+    const id = `${this.sessionId(key)}\n${path}`
+    const known = this.images.get(id)
+    if (known) return known
+    const read = this.callIn<{ mediaType: string; data: string }>(key, 'GET', `/image?path=${encodeURIComponent(path)}`, undefined, 60_000).then(
+      (r) => `data:${r.mediaType};base64,${r.data}`,
+    )
+    // A failed read is tried again next time the image is shown.
+    read.catch(() => this.images.delete(id))
+    this.images.set(id, read)
+    if (this.images.size > IMAGES_KEEP) this.images.delete(this.images.keys().next().value!)
+    return read
   }
 
   async send(key: string, text: string, attachments: Attachment[] = [], meta?: Record<string, unknown>): Promise<void> {
@@ -332,18 +388,6 @@ export class AppStore {
   async skipQuestion(key: string, promptId: string): Promise<void> {
     this.view(key, (v) => skipAsk(v, promptId))
     await this.callIn(key, 'POST', `/ask/${encodeURIComponent(promptId)}`, { action: 'cancel' })
-  }
-
-  /** A `!` command; the phone always confirms first (trusting commands stays a desktop setting). */
-  async runShell(key: string, command: string, runId: string): Promise<void> {
-    this.view(key, (v) => addShellRow(v, runId, command))
-    try {
-      await this.callIn(key, 'POST', '/shell/run', { id: runId, command, confirmed: true })
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err)
-      this.view(key, (v) => failShellRow(v, runId, message))
-      throw err
-    }
   }
 
   /** Answer an MCP server's request for input (accept with the form's content, decline, or cancel). */
@@ -382,8 +426,88 @@ export class AppStore {
     }
   }
 
-  /** An app-wide route (projects, goals, progress) run in the computer's home session. */
-  async home<T = unknown>(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown): Promise<T> {
+  /** An app-wide route (Play's, or projects run in the computer's home session). */
+  async home<T = unknown>(method: HttpMethod, path: string, body?: unknown): Promise<T> {
     return this.connected.call<T>(method, path, body !== undefined ? { body } : {})
+  }
+
+  // ── Play ──
+  /** Load Play's state now (it's also pushed on every link and change). */
+  async loadPlay(): Promise<void> {
+    try {
+      const play = await this.home<PlayState>('GET', '/play')
+      this.set({ play, playError: null })
+    } catch (err) {
+      this.set({ playError: reason(err) })
+    }
+  }
+
+  /** A channel's captain: its conversation, in the channel's folder. */
+  openCaptain(channel: PlayChannelState): Promise<string> {
+    return this.openSession({
+      cwd: channel.dir,
+      mode: 'code',
+      ...(channel.leadSessionPath ? { sessionPath: channel.leadSessionPath } : {}),
+      play: { channelId: channel.id, project: null },
+    })
+  }
+
+  /** A project's coder: its job's session, in the project. */
+  openCoder(channel: Pick<PlayChannelState, 'id'>, coder: Pick<PlayCoderState, 'project' | 'sessionPath'>): Promise<string> {
+    if (!coder.sessionPath) return Promise.reject(new Error(`${folderName(coder.project)}'s job hasn't started yet.`))
+    return this.openSession({ cwd: coder.project, mode: 'code', sessionPath: coder.sessionPath, play: { channelId: channel.id, project: coder.project } })
+  }
+
+  /** The New channel sheet: create it, then add its projects; `skipped` says which it couldn't take. */
+  async createChannel(draft: ChannelDraft): Promise<{ channel: PlayChannel; skipped: string[] }> {
+    const watches = draft.watches ?? {}
+    const shape = { folders: draft.folders, watch: BOTH, projectWatch: watches }
+    const across = allWatch(shape)
+    const base: PlayWatch = { ci: across.ci !== false, pr: across.pr !== false }
+    const { channel } = await this.home<{ channel: PlayChannel }>('POST', '/play/channels', { name: draft.name.trim() })
+    if (!base.ci || !base.pr) await this.updateChannel(channel.id, { watch: base })
+    const skipped: string[] = []
+    for (const path of draft.folders) {
+      const own = projectWatchOf(shape, path)
+      const differs = own.ci !== base.ci || own.pr !== base.pr
+      await this.addProject(channel.id, path, differs ? own : undefined).catch((e: unknown) => skipped.push(`${folderName(path)}: ${reason(e)}`))
+    }
+    return { channel, skipped }
+  }
+
+  /** Rename a channel, or turn its watchers (all projects', or one's) on or off. */
+  async updateChannel(id: string, input: PlayChannelUpdateInput): Promise<PlayChannel> {
+    const r = await this.home<{ channel: PlayChannel }>('PATCH', `/play/channels/${encodeURIComponent(id)}`, input)
+    return r.channel
+  }
+
+  async removeChannel(id: string): Promise<void> {
+    await this.home('DELETE', `/play/channels/${encodeURIComponent(id)}`)
+  }
+
+  async addProject(id: string, path: string, watch?: Partial<PlayWatch>): Promise<string[]> {
+    const r = await this.home<{ folders: string[] }>('POST', `/play/channels/${encodeURIComponent(id)}/folders`, { path, ...(watch ? { watch } : {}) })
+    return r.folders
+  }
+
+  async removeProject(id: string, path: string): Promise<string[]> {
+    const r = await this.home<{ folders: string[] }>('DELETE', `/play/channels/${encodeURIComponent(id)}/folders`, { path })
+    return r.folders
+  }
+
+  /** Write a project's description yourself. */
+  async setAbout(id: string, folder: string, text: string): Promise<Record<string, string>> {
+    const r = await this.home<{ about: Record<string, string> }>('PUT', `/play/channels/${encodeURIComponent(id)}/about`, { folder, text })
+    return r.about
+  }
+
+  /** Read a project again; its new description arrives with the next Play state. */
+  async refreshAbout(id: string, folder: string): Promise<void> {
+    await this.home('POST', `/play/channels/${encodeURIComponent(id)}/about/refresh`, { folder })
+  }
+
+  /** Answer a captain's or coder's open question from the Needs-you sheet. */
+  async answerRequest(request: Pick<PlayRequest, 'sessionId' | 'askId'>, answers: AskAnswers): Promise<void> {
+    await this.home('POST', '/play/answer', { sessionId: request.sessionId, askId: request.askId, answers })
   }
 }

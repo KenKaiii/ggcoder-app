@@ -22,7 +22,7 @@ function shown(answer: string | string[] | undefined): string {
   return Array.isArray(answer) ? answer.join(', ') : answer
 }
 
-function Question({ q, answer, locked, onAnswer }: { q: AskQuestion; answer: string | string[] | undefined; locked: boolean; onAnswer: (a: string | string[]) => void }) {
+export function Question({ q, answer, locked, onAnswer }: { q: AskQuestion; answer: string | string[] | undefined; locked: boolean; onAnswer: (a: string | string[]) => void }) {
   const t = useTheme()
   const [picked, setPicked] = useState<string[]>(Array.isArray(answer) ? answer : [])
   const [other, setOther] = useState(q.kind === 'text')

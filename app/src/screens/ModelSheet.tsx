@@ -23,13 +23,6 @@ interface ModelOption {
   unavailable?: string
 }
 
-interface UsageWindow {
-  kind: 'current' | 'weekly'
-  label: string
-  usedPercent: number
-  resetsAt?: number
-}
-
 const PROVIDER_NAME: Record<string, string> = {
   anthropic: 'Anthropic',
   openai: 'OpenAI',
@@ -39,33 +32,7 @@ const PROVIDER_NAME: Record<string, string> = {
   local: 'On this computer',
 }
 
-function resets(at?: number): string {
-  if (!at) return ''
-  const mins = Math.max(0, Math.round((at - Date.now()) / 60_000))
-  if (mins < 60) return `resets in ${mins} min`
-  const h = Math.round(mins / 60)
-  return h < 48 ? `resets in ${h} h` : `resets in ${Math.round(h / 24)} days`
-}
-
-/** A usage meter: a hairline track and a fill in text ink, coral once it's nearly spent. */
-function Meter({ w }: { w: UsageWindow }) {
-  const t = useTheme()
-  const pct = Math.max(0, Math.min(100, w.usedPercent))
-  return (
-    <View layout={{ gap: t.space.xs }}>
-      <View layout={{ flexDirection: 'row' }}>
-        <Txt variant="meta" tone="text" layout={{ flex: 1 }}>{w.label}</Txt>
-        <Txt variant="meta" tone="textSecondary">{`${Math.round(pct)}% used`}</Txt>
-      </View>
-      <View layout={{ height: 4 }} style={{ background: t.c.washStrong, cornerRadius: 2 }}>
-        <View layout={{ width: `${pct}%`, height: 4 }} style={{ background: pct >= 90 ? t.c.heat : t.c.textSecondary, cornerRadius: 2 }} />
-      </View>
-      {w.resetsAt ? <Txt variant="caption" tone="textDim">{resets(w.resetsAt)}</Txt> : null}
-    </View>
-  )
-}
-
-/** Model, effort (thinking level) and what's left on the plan. */
+/** Model and effort (thinking level). */
 export function ModelSheet() {
   const t = useTheme()
   const nav = useNav()
@@ -74,7 +41,6 @@ export function ModelSheet() {
   const state = useApp((s) => s.sessions[params.key]?.view.state ?? null)
   const running = useApp((s) => s.sessions[params.key]?.view.running ?? false)
   const [models, setModels] = useState<ModelOption[] | null>(null)
-  const [usage, setUsage] = useState<UsageWindow[]>([])
   const [error, setError] = useState<string | null>(null)
   const [confirmPaid, setConfirmPaid] = useState<ModelOption | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -82,15 +48,6 @@ export function ModelSheet() {
   useEffect(() => {
     store.callIn<{ models: ModelOption[] }>(params.key, 'GET', '/models').then((r) => setModels(r.models)).catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
   }, [store, params.key])
-
-  const provider = state?.provider
-  useEffect(() => {
-    if (provider !== 'anthropic' && provider !== 'moonshot') return
-    store
-      .home<{ windows: UsageWindow[] }>('GET', `/usage?provider=${provider}`)
-      .then((r) => setUsage(r.windows ?? []))
-      .catch(() => setUsage([]))
-  }, [store, provider])
 
   const pick = async (m: ModelOption, paidOk = false) => {
     if (m.unavailable || m.id === state?.model) return
@@ -154,12 +111,6 @@ export function ModelSheet() {
                   )
                 })}
               </View>
-            </View>
-          )}
-          {usage.length > 0 && (
-            <View layout={{ gap: t.space.md }}>
-              <SectionLabel>Plan usage</SectionLabel>
-              {usage.map((w) => <Meter key={w.kind} w={w} />)}
             </View>
           )}
           {models === null && !error && <Txt variant="meta" tone="textDim">Loading models…</Txt>}

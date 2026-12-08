@@ -1,11 +1,10 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { ScrollView, ScrollViewContent, TextInput, View, type TextInputRef } from 'nitro-ui-renderer'
 import { useNav } from '../../navigation'
-import { haptic, pickFiles, pickPhotos, randomBytes, type PickedFile } from '../../platform'
+import { haptic, pickFiles, pickPhotos, type PickedFile } from '../../platform'
 import type { Attachment } from '../../store/app'
 import { useApp, useStore } from '../../store/context'
 import { useTheme } from '../../theme'
-import { toB64url } from '../../wire/bytes'
 import { Icon } from '../../ui/Icon'
 import { Tap } from '../../ui/Tap'
 import { Txt } from '../../ui/Txt'
@@ -34,8 +33,7 @@ const toAttachment = (f: PickedFile): Attachment => ({
 
 /**
  * The floating message box: attachments, text, the model chip, Send (coral when
- * there's something to send) or Stop, the queue, and `@` files, `/` commands
- * and `!` commands.
+ * there's something to send) or Stop, the queue, and `@` files and `/` commands.
  */
 export const Composer = forwardRef<ComposerHandle, { sessionKey: string }>(function Composer({ sessionKey }, ref) {
   const t = useTheme()
@@ -65,8 +63,6 @@ export const Composer = forwardRef<ComposerHandle, { sessionKey: string }>(funct
 
   const running = view?.running ?? false
   const hasContent = text.trim().length > 0 || attachments.length > 0
-  const shell = text.startsWith('!')
-  const mode = view?.state?.mode ?? 'code'
 
   // Suggestions for the token being typed.
   const tok = useMemo(() => trigger(text), [text])
@@ -86,13 +82,7 @@ export const Composer = forwardRef<ComposerHandle, { sessionKey: string }>(funct
           const q = tok.query.toLowerCase()
           return commands.current.filter((c) => c.key.toLowerCase().includes(q)).slice(0, 8)
         }
-        if (mode !== 'code') return []
-        const r = await store.callIn<{ suggestions: { command: string; source?: string }[] }>(sessionKey, 'GET', '/shell/suggestions')
-        const q = tok.query.trim().toLowerCase()
-        return r.suggestions
-          .filter((s) => !q || s.command.toLowerCase().includes(q))
-          .slice(0, 6)
-          .map((s) => ({ key: s.command, label: s.command, ...(s.source ? { detail: s.source } : {}), insert: `!${s.command}` }))
+        return []
       }
       run()
         .then((list) => alive && setSuggestions(list))
@@ -102,7 +92,7 @@ export const Composer = forwardRef<ComposerHandle, { sessionKey: string }>(funct
       alive = false
       clearTimeout(timer)
     }
-  }, [tok, text, store, sessionKey, mode])
+  }, [tok, text, store, sessionKey])
 
   const choose = (s: Suggestion) => {
     input.current?.setText(s.insert)
@@ -124,17 +114,10 @@ export const Composer = forwardRef<ComposerHandle, { sessionKey: string }>(funct
     const words = text.trim()
     try {
       setBusy('send')
-      if (shell && attachments.length === 0) {
-        const command = words.slice(1).trim()
-        if (!command) return
-        clear()
-        await store.runShell(sessionKey, command, toB64url(randomBytes(12)))
-      } else {
-        const files = attachments
-        const extra = meta.current
-        clear()
-        await store.send(sessionKey, words, files, extra)
-      }
+      const files = attachments
+      const extra = meta.current
+      clear()
+      await store.send(sessionKey, words, files, extra)
       haptic('light')
     } catch (err) {
       haptic('error')
@@ -142,30 +125,13 @@ export const Composer = forwardRef<ComposerHandle, { sessionKey: string }>(funct
     } finally {
       setBusy(null)
     }
-  }, [hasContent, busy, text, shell, attachments, store, sessionKey])
+  }, [hasContent, busy, text, attachments, store, sessionKey])
 
   const stop = async () => {
     try {
       setBusy('stop')
       haptic('medium')
       await store.cancel(sessionKey)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  const enhance = async () => {
-    if (!text.trim() || busy) return
-    try {
-      setBusy('enhance')
-      const r = await store.callIn<{ enhanced: string }>(sessionKey, 'POST', '/enhance', { text }, 90_000)
-      if (r.enhanced?.trim()) {
-        input.current?.setText(r.enhanced)
-        setText(r.enhanced)
-        haptic('success')
-      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -253,7 +219,7 @@ export const Composer = forwardRef<ComposerHandle, { sessionKey: string }>(funct
             <View layout={{ flex: 1, minHeight: 36, justifyContent: 'center' }}>
               {text.length === 0 && (
                 <View layout={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, justifyContent: 'center', paddingHorizontal: t.space.sm }} isUserInteractionEnabled={false}>
-                  <Txt variant="body" tone="textDim" numberOfLines={1}>{mode === 'code' ? 'Ask GG Coder anything' : 'Message'}</Txt>
+                  <Txt variant="body" tone="textDim" numberOfLines={1}>Message</Txt>
                 </View>
               )}
               <TextInput
@@ -263,11 +229,6 @@ export const Composer = forwardRef<ComposerHandle, { sessionKey: string }>(funct
                 layout={{ height: fieldHeight, paddingHorizontal: t.space.sm, paddingVertical: 8 }}
               />
             </View>
-            {text.trim().length > 0 && !shell && (
-              <Tap onPress={() => void enhance()} label="Improve this prompt" disabled={busy !== null} layout={{ width: 36, height: 36, minHeight: 36, alignItems: 'center', justifyContent: 'center' }}>
-                <Icon name="spark" size={18} tone={busy === 'enhance' ? 'heat' : 'textSecondary'} />
-              </Tap>
-            )}
             {showStop ? (
               <Tap onPress={() => void stop()} label="Stop the run" disabled={busy === 'stop' || view?.runState === 'cancelling'} layout={{ width: 36, height: 36, minHeight: 36, alignItems: 'center', justifyContent: 'center' }} style={{ background: t.c.heat, cornerRadius: 18 }}>
                 <Icon name="stop" size={16} color={t.c.onHeat} />
@@ -275,7 +236,7 @@ export const Composer = forwardRef<ComposerHandle, { sessionKey: string }>(funct
             ) : (
               <Tap
                 onPress={() => void send()}
-                label={shell ? 'Run command' : running ? 'Send (queued until the agent is ready)' : 'Send'}
+                label={running ? 'Send (queued until the agent is ready)' : 'Send'}
                 disabled={!hasContent || !online || busy === 'send'}
                 layout={{ width: 36, height: 36, minHeight: 36, alignItems: 'center', justifyContent: 'center' }}
                 style={{ background: hasContent ? t.c.heat : t.c.wash, cornerRadius: 18 }}

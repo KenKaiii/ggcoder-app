@@ -1,24 +1,28 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createListDataSource, List, View, useSafeAreaInsets, type ListRenderers } from 'nitro-ui-renderer'
 import { KeyboardDockView } from 'app-ggtext'
 import { useNav } from '../../navigation'
 import { useApp, useStore } from '../../store/context'
 import type { OpenSession } from '../../store/app'
+import { coderCritter, folderName, LEAD_CRITTER, playThreadOf, type PlayThread } from '../../store/play'
 import type { Item, SessionView } from '../../store/types'
 import { useTheme } from '../../theme'
 import { Button, IconButton } from '../../ui/Button'
+import { DotFace } from '../../ui/DotFace'
+import { moodFor } from '../../ui/dot-critter'
 import { Glyph } from '../../ui/Glyph'
 import { Breathe, ProgressSweep } from '../../ui/Motion'
 import { tapToDismissKeyboard } from '../../ui/dismissKeyboard'
 import { Tap } from '../../ui/Tap'
 import { Txt } from '../../ui/Txt'
 import { linkLine } from '../Drawer'
-import { GoalStrip } from '../Goals'
 import { AskCard } from './AskCard'
 import { Composer, type ComposerHandle } from './Composer'
 import { PrCard, changesReply, shipReply } from './PrCard'
-import { ItemRow, TimeMarker } from './rows'
-import { toolSummary } from './tools'
+import { RequestsTray } from './RequestsTray'
+import { ImageReaderContext } from './ReplyImage'
+import { ItemRow, PlaySkinContext, playRunIds, TimeMarker, ToolBlock, type PlaySkin } from './rows'
+import { elapsed, workingWord } from './working'
 
 /** Gap between messages that earns a time marker (desktop TimeMarker). */
 const TIME_GAP_MS = 15 * 60_000
@@ -33,6 +37,8 @@ interface ChatCtx {
   sessionKey: string
   view: SessionView
   composer: React.RefObject<ComposerHandle | null>
+  /** The newest tool block while it's live: only it stays open. */
+  latestTools: number | null
 }
 const Ctx = createContext<ChatCtx | null>(null)
 const useChat = () => useContext(Ctx)!
@@ -64,13 +70,16 @@ function rowsFor(items: readonly Item[], tick: number, anchor: number) {
 function ItemCell({ item }: { item: Item }) {
   const t = useTheme()
   const store = useStore()
-  const { sessionKey, view, composer } = useChat()
+  const { sessionKey, view, composer, latestTools } = useChat()
   const loadPr = useCallback(
     (url: string) => store.callIn<{ title: string; state: 'OPEN' | 'CLOSED' | 'MERGED' } | null>(sessionKey, 'GET', `/pr-status?url=${encodeURIComponent(url)}`).catch(() => null),
     [store, sessionKey],
   )
   return (
     <View layout={{ paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm }}>
+      {item.kind === 'tools' ? (
+        <ToolBlock item={item} latest={item.id === latestTools} />
+      ) : (
       <ItemRow
         item={item}
         slots={{
@@ -87,18 +96,43 @@ function ItemCell({ item }: { item: Item }) {
           ),
         }}
       />
+      )}
     </View>
   )
 }
 
-/** What's happening right now, under the transcript: thinking, tools, review, the run's summary. */
+/** The line under the reply being written: a turning mark, a rotating word and the time so far (desktop WorkingLine). */
+function WorkingLine({ view }: { view: SessionView }) {
+  const t = useTheme()
+  const [now, setNow] = useState(() => Date.now())
+  const stopping = view.runState === 'cancelling'
+  const waiting = view.items.some((i) => i.kind === 'ask' && !i.sent && !i.cancelled)
+  // The clock keeps ticking under Reduce Motion; only Breathe's animation stops.
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  const word = stopping ? 'Stopping…' : waiting ? 'Waiting for you' : workingWord(view.runStartedAt, now)
+  const plan = view.planProgress
+  const step = plan.total > 0 && plan.completed.length < plan.total ? `step ${plan.completed.length + 1} of ${plan.total}` : null
+  const time = view.runStartedAt !== null ? elapsed(now - view.runStartedAt) : null
+  return (
+    <View layout={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center' }}>
+      <Glyph status={waiting ? 'ask' : 'run'} />
+      <Breathe active={!waiting && !stopping}>
+        <Txt variant="meta" tone="textMuted">{word}</Txt>
+      </Breathe>
+      {time && <Txt variant="caption" tone="textDim">{time}</Txt>}
+      {step && <Txt variant="caption" tone="textDim">{step}</Txt>}
+    </View>
+  )
+}
+
+/** What's happening right now, under the transcript: plan mode, the working line, or the run's summary. */
 function LiveCell() {
   const t = useTheme()
   const { view } = useChat()
-  const [open, setOpen] = useState(false)
-  const lastTool = view.liveTools[view.liveTools.length - 1]
   const running = view.running
-  const plan = view.planProgress
   return (
     <View layout={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.xs, paddingBottom: t.space.md, gap: t.space.sm }}>
       {view.state?.planMode && (
@@ -107,52 +141,7 @@ function LiveCell() {
           <Txt variant="meta" tone="textSecondary">Plan mode · nothing changes until you approve the plan</Txt>
         </View>
       )}
-      {running && view.thinkingSince !== null && (
-        <View layout={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center' }}>
-          <Breathe active={running}><Txt variant="meta" tone="textDim">Thinking…</Txt></Breathe>
-        </View>
-      )}
-      {running && lastTool && (
-        <View layout={{ gap: t.space.xs }}>
-          <Tap
-            onPress={() => setOpen(!open)}
-            label={`${view.liveTools.length} tools this run. Latest: ${toolSummary(lastTool.name, lastTool.args)}`}
-            expanded={open}
-            layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}
-          >
-            <Glyph status={lastTool.status === 'running' ? 'run' : lastTool.isError ? 'bad' : 'ok'} />
-            <Txt variant="meta" tone="textSecondary" numberOfLines={1} layout={{ flex: 1 }}>{toolSummary(lastTool.name, lastTool.args)}</Txt>
-            <Txt variant="caption" tone="textDim">{`${view.liveTools.length} ${open ? '▾' : '▸'}`}</Txt>
-          </Tap>
-          {open &&
-            view.liveTools.slice(0, -1).reverse().map((tool) => (
-              <View key={tool.toolCallId} layout={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center', paddingLeft: t.space.xs }}>
-                <Glyph status={tool.status === 'running' ? 'run' : tool.isError ? 'bad' : 'ok'} size={14} />
-                <Txt variant="caption" tone="textDim" numberOfLines={1} layout={{ flex: 1 }}>{toolSummary(tool.name, tool.args)}</Txt>
-              </View>
-            ))}
-        </View>
-      )}
-      {running && !lastTool && view.thinkingSince === null && (
-        <View layout={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center' }}>
-          <Breathe active={running}><Txt variant="meta" tone="textDim">{view.runState === 'cancelling' ? 'Stopping…' : 'Working…'}</Txt></Breathe>
-        </View>
-      )}
-      {view.autopilotReviewing && (
-        <View layout={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center' }}>
-          <Glyph status="run" />
-          <Txt variant="meta" tone="textDim">Ken is reviewing the work…</Txt>
-        </View>
-      )}
-      {view.kenRunning && (
-        <View layout={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center' }}>
-          <Glyph status="run" />
-          <Txt variant="meta" tone="textDim">Ken is replying…</Txt>
-        </View>
-      )}
-      {plan.total > 0 && (
-        <Txt variant="caption" tone="textDim">{`Plan · ${plan.completed.length} of ${plan.total} steps done`}</Txt>
-      )}
+      {running && <WorkingLine view={view} />}
       {!running && view.status !== 'ready' && <Txt variant="caption" tone="textDim">{view.status}</Txt>}
     </View>
   )
@@ -164,31 +153,59 @@ const renderers: ListRenderers<Rows> = {
   live: () => <LiveCell />,
 }
 
-/** No session open: start one, or pick one from the drawer. */
-function Empty({ onNew }: { onNew: () => void }) {
+/** No thread open: Play's face, and the way to a channel. */
+function Empty({ onMenu, onNewChannel }: { onMenu: () => void; onNewChannel: () => void }) {
   const t = useTheme()
   const link = useApp((s) => s.link)
   const linkReason = useApp((s) => s.linkReason)
+  const channels = useApp((s) => s.play?.channels.length ?? null)
   const line = linkLine({ link, linkReason })
   return (
     <View layout={{ flex: 1, justifyContent: 'center', paddingHorizontal: t.space.gutter, gap: t.space.lg }}>
-      <Txt variant="large" tone="bright">What should we build?</Txt>
-      <Txt variant="read" tone="textSecondary">Start a session, or open one from the menu. Your computer does the work; you steer from here.</Txt>
+      <DotFace critter={LEAD_CRITTER} size={96} mood={link === 'online' ? 'idle' : 'asleep'} />
+      <Txt variant="large" tone="bright">Play</Txt>
+      <Txt variant="read" tone="textSecondary">
+        {channels === 0
+          ? 'No channels yet. Each channel gets a captain that sends work to a coder per project.'
+          : 'Pick a channel to talk to its captain. It sends the work to a coder in each project and tells you how it went.'}
+      </Txt>
       <View layout={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center' }}>
         <Glyph status={line.status} />
         <Txt variant="meta" tone="textDim" layout={{ flex: 1 }}>{line.text}</Txt>
       </View>
-      <Button label="New session" kind="primary" icon="compose" onPress={onNew} layout={{ height: 52 }} disabled={link !== 'online'} />
+      {channels === 0 ? (
+        <Button label="New channel" icon="plus" kind="primary" onPress={onNewChannel} disabled={link !== 'online'} layout={{ height: 52 }} />
+      ) : (
+        <Button label="Channels" icon="menu" kind="primary" onPress={onMenu} layout={{ height: 52 }} />
+      )}
+    </View>
+  )
+}
+
+/** The pill title for a Play thread: the captain's face and #channel, or the coder's project. */
+function ThreadTitle({ thread, running }: { thread: Exclude<PlayThread, null>; running: boolean }) {
+  const t = useTheme()
+  const coder = thread.kind === 'coder'
+  const critter = coder ? coderCritter(thread.project) : thread.channel.lead.critter
+  const status = coder ? (thread.coder?.status ?? (running ? 'working' : 'idle')) : running ? 'working' : 'idle'
+  return (
+    <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, maxWidth: '100%' }}>
+      <DotFace critter={critter} size={24} mood={moodFor(status)} />
+      <View layout={{ flexShrink: 1 }}>
+        <Txt variant="meta" tone="bright" fontWeight="semibold" numberOfLines={1}>{coder ? folderName(thread.project) : `#${thread.channel.name}`}</Txt>
+        <Txt variant="caption" color={t.play.tint[critter.tint]} numberOfLines={1}>{coder ? `Coder in #${thread.channel.name}` : `${thread.channel.lead.name}, captain`}</Txt>
+      </View>
     </View>
   )
 }
 
 /** Lifts the composer above the keyboard on the native side, so the keyboard's frames never reach React. */
-function ComposerDock({ composer, sessionKey }: { composer: RefObject<ComposerHandle | null>; sessionKey: string }) {
+function ComposerDock({ composer, sessionKey, children }: { composer: RefObject<ComposerHandle | null>; sessionKey: string; children?: ReactNode }) {
   const t = useTheme()
   const insets = useSafeAreaInsets()
   return (
     <KeyboardDockView gap={t.space.sm} layout={{ paddingBottom: insets.bottom }}>
+      {children}
       <Composer ref={composer} sessionKey={sessionKey} />
     </KeyboardDockView>
   )
@@ -202,7 +219,9 @@ export function ChatScreen({ onMenu }: { onMenu: () => void }) {
   const dismiss = useMemo(tapToDismissKeyboard, [])
   const sessionKey = useApp((s) => s.currentKey)
   const session = useApp((s) => (s.currentKey ? s.sessions[s.currentKey] : undefined))
-  const needsYou = useApp((s) => s.live.some((l) => l.status === 'ask' && l.sessionPath !== (s.currentKey ? s.sessions[s.currentKey]?.sessionPath : null)))
+  const play = useApp((s) => s.play)
+  // A question elsewhere in Play: the menu's coral dot until it's answered.
+  const needsYou = (play?.requests ?? []).some((r) => r.sessionId !== session?.sessionId)
   const composer = useRef<ComposerHandle | null>(null)
   const [anchorTick, setAnchorTick] = useState(0)
 
@@ -219,7 +238,8 @@ export function ChatScreen({ onMenu }: { onMenu: () => void }) {
 
   const view = session?.view
   const items = view?.items
-  const liveTick = view ? (view.running ? 1 : 0) + view.liveTools.length * 2 + (view.thinkingSince ? 7 : 0) + view.status.length * 11 + view.planProgress.completed.length * 13 + (view.autopilotReviewing ? 17 : 0) + (view.kenRunning ? 19 : 0) : 0
+  const asking = items?.some((i) => i.kind === 'ask' && !i.sent && !i.cancelled) ?? false
+  const liveTick = view ? (view.running ? 1 : 0) + (view.runState === 'cancelling' ? 3 : 0) + (asking ? 5 : 0) + (view.state?.planMode ? 7 : 0) + view.status.length * 11 + view.planProgress.completed.length * 13 + (view.runStartedAt ?? 0) : 0
   const userCount = items?.filter((i) => i.kind === 'user').length ?? 0
   useEffect(() => {
     if (items) source.replaceData(rowsFor(items, liveTick, anchorTick))
@@ -227,7 +247,36 @@ export function ChatScreen({ onMenu }: { onMenu: () => void }) {
   // Sending (or opening) pins the transcript to its newest row again.
   useEffect(() => setAnchorTick((n) => n + 1), [userCount, sessionKey])
 
-  const ctx = useMemo<ChatCtx | null>(() => (sessionKey && view ? { sessionKey, view, composer } : null), [sessionKey, view])
+  const latestTools = useMemo(() => {
+    for (let i = (items?.length ?? 0) - 1; i >= 0; i--) {
+      const it = items![i]!
+      if (it.kind === 'tools') return it.endedAt === undefined ? it.id : null
+    }
+    return null
+  }, [items])
+  // Which replies continue a run: a string, so streaming text doesn't remake the skin.
+  const runsKey = [...playRunIds(items ?? [])].join(',')
+  const ctx = useMemo<ChatCtx | null>(() => (sessionKey && view ? { sessionKey, view, composer, latestTools } : null), [sessionKey, view, latestTools])
+
+  const thread = session ? playThreadOf(play, session.cwd, session.sessionPath, session.play) : null
+  const skin = useMemo<PlaySkin | null>(() => {
+    if (!thread) return null
+    const lead = thread.channel.lead
+    const coder = thread.kind === 'coder' ? thread.project : null
+    return {
+      // Your bubbles take the captain's tint in a channel, grey with a coder (as on the desktop).
+      tint: coder ? 'grey' : lead.critter.tint,
+      agent: coder ? { name: folderName(coder), critter: coderCritter(coder) } : { name: lead.name, critter: lead.critter },
+      faces: Object.fromEntries([[lead.name, lead.critter], ...thread.channel.folders.map((f) => [folderName(f), coderCritter(f)] as const)]),
+      channel: !coder,
+      onOpenCoder: (project, sessionPath) => void store.openCoder(thread.channel, { project, sessionPath }),
+      continues: new Set(runsKey ? runsKey.split(',').map(Number) : []),
+    }
+    // The thread's identity, not the whole Play state, decides the skin.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [thread?.kind, thread?.channel.id, thread?.channel.lead.name, thread?.channel.lead.critter.tint, thread?.channel.folders.join('\n'), thread?.kind === 'coder' ? thread.project : null, runsKey, store])
+
+  const readImage = useCallback((path: string) => (sessionKey ? store.readImage(sessionKey, path) : Promise.reject(new Error('No session is open.'))), [store, sessionKey])
 
   const title = session ? sessionTitle(session) : 'GG Coder'
   const project = session?.cwd ? projectName(session.cwd) : ''
@@ -236,11 +285,20 @@ export function ChatScreen({ onMenu }: { onMenu: () => void }) {
       <ProgressSweep active={view?.running ?? false} />
       <View layout={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: t.space.xs, height: 52, gap: t.space.xs }}>
         <View>
-          <IconButton icon="menu" label={needsYou ? 'Sessions, one needs you' : 'Sessions'} onPress={onMenu} />
+          <IconButton icon="menu" label={needsYou ? 'Menu, one needs you' : 'Menu'} onPress={onMenu} />
           {needsYou && <View layout={{ position: 'absolute', top: 10, right: 9, width: 8, height: 8 }} style={{ background: t.c.heat, cornerRadius: 4 }} />}
         </View>
         <View layout={{ flex: 1, alignItems: 'center' }}>
-          {session && (
+          {session && thread ? (
+            <Tap
+              onPress={() => (thread.kind === 'channel' ? nav.push('Channel', { id: thread.channel.id }) : sessionKey && nav.push('More', { key: sessionKey }))}
+              label={thread.kind === 'channel' ? `#${thread.channel.name}, ${thread.channel.lead.name}'s channel. Projects and settings` : `${folderName(thread.project)}, coder in #${thread.channel.name}. Session options`}
+              layout={{ alignItems: 'center', justifyContent: 'center', paddingHorizontal: t.space.md, maxWidth: '100%', minHeight: 40 }}
+              style={{ background: t.c.panel, cornerRadius: t.radius.pill }}
+            >
+              <ThreadTitle thread={thread} running={view?.running ?? false} />
+            </Tap>
+          ) : session ? (
             <Tap
               onPress={() => sessionKey && nav.push('More', { key: sessionKey })}
               label={`${title}${project ? `, in ${project}` : ''}. Session options`}
@@ -250,14 +308,16 @@ export function ChatScreen({ onMenu }: { onMenu: () => void }) {
               <Txt variant="meta" tone="bright" fontWeight="semibold" numberOfLines={1}>{title}</Txt>
               {project ? <Txt variant="caption" tone="textDim" numberOfLines={1}>{project}</Txt> : null}
             </Tap>
-          )}
+          ) : null}
         </View>
         {session && sessionKey ? <IconButton icon="more" label="Session options" onPress={() => nav.push('More', { key: sessionKey })} /> : <View layout={{ width: 44 }} />}
       </View>
 
       {!session || !sessionKey || !ctx ? (
-        <Empty onNew={() => nav.push('NewSession', undefined)} />
+        <Empty onMenu={onMenu} onNewChannel={() => nav.push('NewChannel')} />
       ) : (
+        <PlaySkinContext.Provider value={skin}>
+        <ImageReaderContext.Provider value={readImage}>
         <Ctx.Provider value={ctx}>
           {session.error && (
             <View layout={{ paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm, gap: t.space.sm }}>
@@ -306,9 +366,17 @@ export function ChatScreen({ onMenu }: { onMenu: () => void }) {
               <Txt variant="meta" tone="textSecondary">Answer</Txt>
             </Tap>
           )}
-          <GoalStrip sessionKey={sessionKey} />
-          <ComposerDock composer={composer} sessionKey={sessionKey} />
+          <ComposerDock composer={composer} sessionKey={sessionKey}>
+            {thread && (
+              <RequestsTray
+                place={{ channelId: thread.channel.id, project: thread.kind === 'coder' ? thread.project : null, sessionPath: thread.kind === 'coder' ? thread.sessionPath : null }}
+                sessionId={session.sessionId ?? null}
+              />
+            )}
+          </ComposerDock>
         </Ctx.Provider>
+        </ImageReaderContext.Provider>
+        </PlaySkinContext.Provider>
       )}
     </View>
   )

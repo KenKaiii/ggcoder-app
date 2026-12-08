@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { ICON_PIXEL, PIXEL_ICONS, pixelRuns } from './pixel'
+import { PIXEL_ICONS, pixelRuns } from './pixel'
 
 describe('pixel icons', () => {
   test('every grid is rectangular', () => {
@@ -19,9 +19,5 @@ describe('pixel icons', () => {
   test('the tick and cross match the desktop marks', () => {
     expect(PIXEL_ICONS.check).toEqual(['......#', '.....#.', '#...#..', '.#.#...', '..#....'])
     expect(PIXEL_ICONS.cross).toEqual(['#...#', '.#.#.', '..#..', '.#.#.', '#...#'])
-  })
-
-  test('every mapped icon names a real grid', () => {
-    for (const name of Object.values(ICON_PIXEL)) expect(PIXEL_ICONS[name!]).toBeDefined()
   })
 })

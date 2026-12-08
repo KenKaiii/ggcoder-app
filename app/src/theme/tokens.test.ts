@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { contrast, mix, over, palettes, parseColor } from './tokens'
+import { contrast, mix, over, palettes, parseColor, playOnTint, playTints } from './tokens'
 
 describe('palette contrast (WCAG 2.2 AA)', () => {
   for (const [name, c] of Object.entries(palettes)) {
@@ -57,4 +57,37 @@ describe('mix output', () => {
     expect(mix('#102030', '#f0e0d0', 1)).toBe('#f0e0d0')
     expect(mix('#000000', '#ffffff', 2)).toBe('#ffffff')
   })
+})
+
+describe("Play's tints", () => {
+  for (const [name, c] of Object.entries(palettes) as [keyof typeof palettes, (typeof palettes)['dark']][]) {
+    for (const [tint, color] of Object.entries(playTints[name])) {
+      test(`${name}: ${tint} dots hold 3:1 on glass, panel and raised`, () => {
+        for (const fill of [c.glass, c.panel, c.raised]) expect(contrast(color, fill)).toBeGreaterThanOrEqual(3)
+      })
+      test(`${name}: a ${tint} name reads as text on glass and panel`, () => {
+        for (const fill of [c.glass, c.panel]) expect(contrast(color, fill)).toBeGreaterThanOrEqual(4.5)
+      })
+      test(`${name}: your bubble's text holds 4.5 on ${tint}`, () => {
+        expect(contrast(playOnTint[name], color)).toBeGreaterThanOrEqual(4.5)
+      })
+    }
+  }
+})
+
+describe('preview cards (charts and diagrams)', () => {
+  for (const [name, c] of Object.entries(palettes) as [keyof typeof palettes, (typeof palettes)['dark']][]) {
+    const card = over(c.codeBg, c.glass)
+    test(`${name}: chart series hold 3:1 on the card`, () => {
+      for (const tint of ['sky', 'butter', 'sage', 'lilac', 'sand', 'mint', 'rose', 'peri', 'steel'] as const) {
+        expect(contrast(playTints[name][tint], card)).toBeGreaterThanOrEqual(3)
+      }
+    })
+    test(`${name}: chart labels and diagram text read on the card`, () => {
+      for (const ink of [c.textMuted, c.textSecondary, c.textDim]) expect(contrast(ink, card)).toBeGreaterThanOrEqual(4.5)
+    })
+    test(`${name}: diagram wires, boxes and arrows hold 3:1 on the card`, () => {
+      for (const t of [0.48, 0.42, 0.34]) expect(contrast(mix(c.text, card, t), card)).toBeGreaterThanOrEqual(3)
+    })
+  }
 })

@@ -1,15 +1,20 @@
-import { memo, useMemo } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { ScrollView, ScrollViewContent, View } from 'nitro-ui-renderer'
 import { Linking } from 'nitro-ui-core'
 import { AccessibleView, RichTextView } from 'app-ggtext'
+import { DRAWN_CHART_TYPES, isChartFence, parseChart } from '../../markdown/chart/chat-chart'
+import { CODE_MOUNT_LINES, codeLines, visibleBlockCount } from '../../markdown/collapse'
 import { heatRuns, type HeatSpan } from '../../markdown/heat'
+import { layoutMermaid } from '../../markdown/mermaid'
 import { parseBlocks, runsText, type Block, type Run } from '../../markdown/parse'
 import { clipboard, haptic } from '../../platform'
 import { useTheme } from '../../theme'
 import { over } from '../../theme/tokens'
-import { IconButton } from '../../ui/Button'
+import { Button, IconButton } from '../../ui/Button'
 import { monoRuns, toTextRuns } from '../../ui/runs'
 import { Txt } from '../../ui/Txt'
+import { Preview, type PreviewBody } from './Preview'
+import { ReplyImage } from './ReplyImage'
 
 const openLink = (url: string) => {
   if (/^https?:\/\//i.test(url)) void Linking.openURL(url).catch(() => {})
@@ -17,6 +22,11 @@ const openLink = (url: string) => {
 
 function CodeBlock({ block }: { block: Extract<Block, { type: 'code' }> }) {
   const t = useTheme()
+  const [showAll, setShowAll] = useState(false)
+  // A dump past CODE_MOUNT_LINES shows its head until asked (desktop CodeBlock).
+  const lines = useMemo(() => codeLines(block.text), [block.text])
+  const cut = !showAll && lines.length > CODE_MOUNT_LINES
+  const shown = cut ? lines.slice(0, CODE_MOUNT_LINES).join('\n') : block.text
   const copy = () => {
     clipboard.set(block.text)
     haptic('success')
@@ -30,7 +40,7 @@ function CodeBlock({ block }: { block: Extract<Block, { type: 'code' }> }) {
       <ScrollView showsHorizontalScrollIndicator={false} layout={{ flex: 0 }}>
         <ScrollViewContent layout={{ flexDirection: 'row', paddingHorizontal: t.space.md, paddingBottom: t.space.md }}>
           <RichTextView
-            runs={monoRuns([{ text: block.text || ' ', color: t.c.text }])}
+            runs={monoRuns([{ text: shown || ' ', color: t.c.text }])}
             fontSize={t.type.meta + 1}
             lineHeightMultiple={1.4}
             monoFont={t.mono}
@@ -39,8 +49,32 @@ function CodeBlock({ block }: { block: Extract<Block, { type: 'code' }> }) {
           />
         </ScrollViewContent>
       </ScrollView>
+      {cut && <Button label={`Show all ${lines.length} lines`} kind="text" onPress={() => setShowAll(true)} layout={{ alignSelf: 'flex-start', marginLeft: t.space.xs, marginBottom: t.space.xs }} />}
     </View>
   )
+}
+
+/** What a closed fence draws as, or null for a plain code block. Open fences stay code while they stream. */
+function previewOf(block: Extract<Block, { type: 'code' }>): PreviewBody | null {
+  if (block.open) return null
+  const lang = block.lang.toLowerCase()
+  if (lang === 'mermaid') {
+    const layout = layoutMermaid(block.text)
+    if (layout === null) return null
+    return layout.ok ? { kind: 'diagram', diagram: layout.diagram } : { kind: 'failed', error: layout.error }
+  }
+  if (lang === 'html' || lang === 'htm') return { kind: 'html' }
+  if (isChartFence(lang)) {
+    const parsed = parseChart(block.text, lang)
+    if (!parsed.ok) return { kind: 'failed', error: parsed.error }
+    return DRAWN_CHART_TYPES.has(parsed.spec.type) ? { kind: 'chart', spec: parsed.spec } : null
+  }
+  return null
+}
+
+function Fence({ block }: { block: Extract<Block, { type: 'code' }> }) {
+  const body = useMemo(() => previewOf(block), [block])
+  return body ? <Preview lang={block.lang} source={block.text} body={body} /> : <CodeBlock block={block} />
 }
 
 function Table({ rows }: { rows: string[][] }) {
@@ -74,6 +108,23 @@ function Paragraph({ runs, scale = 1, tone, heat }: { runs: Run[]; scale?: numbe
   )
 }
 
+/** A block's text, for the fold's size budget. */
+function blockText(b: Block): string {
+  switch (b.type) {
+    case 'code':
+      return b.text
+    case 'table':
+      return b.rows.map((r) => r.join(' ')).join('\n')
+    // An inline image's data URL is pixels, not reading: it doesn't fill the budget.
+    case 'image':
+      return b.alt || b.src.slice(0, 200)
+    case 'rule':
+      return '---'
+    default:
+      return runsText(b.runs)
+  }
+}
+
 /**
  * A reply's markdown as native text: selectable paragraphs, headings, lists,
  * quotes, tables and code blocks. `heat` warms the newest words of a live reply.
@@ -81,10 +132,15 @@ function Paragraph({ runs, scale = 1, tone, heat }: { runs: Run[]; scale?: numbe
 export const Markdown = memo(function Markdown({ text, heat }: { text: string; heat?: HeatSpan[] }) {
   const t = useTheme()
   const blocks = useMemo(() => parseBlocks(text), [text])
+  // A reply past 8 KB shows its leading blocks until asked (desktop collapse.ts).
+  const [expanded, setExpanded] = useState(false)
+  const visibleCount = useMemo(() => visibleBlockCount(blocks.map(blockText)), [blocks])
+  const folded = !expanded && visibleCount < blocks.length
+  const shown = folded ? blocks.slice(0, visibleCount) : blocks
   const last = blocks.length - 1
   return (
     <View layout={{ gap: t.space.sm }}>
-      {blocks.map((b, i) => {
+      {shown.map((b, i) => {
         const warm = i === last ? heat : undefined
         switch (b.type) {
           case 'heading':
@@ -116,13 +172,22 @@ export const Markdown = memo(function Markdown({ text, heat }: { text: string; h
               </View>
             )
           case 'code':
-            return <CodeBlock key={i} block={b} />
+            return b.inItem ? (
+              <View key={i} layout={{ paddingLeft: t.space.xl + t.space.xs }}>
+                <Fence block={b} />
+              </View>
+            ) : (
+              <Fence key={i} block={b} />
+            )
+          case 'image':
+            return <ReplyImage key={i} src={b.src} alt={b.alt} />
           case 'table':
             return <Table key={i} rows={b.rows} />
           case 'rule':
             return <View key={i} layout={{ height: 1, marginVertical: t.space.sm }} style={{ background: t.c.hairline }} />
         }
       })}
+      {folded && <Button label={`Show full output (${blocks.length - visibleCount} more blocks)`} onPress={() => setExpanded(true)} layout={{ alignSelf: 'flex-start', minHeight: t.space.row }} />}
     </View>
   )
 })

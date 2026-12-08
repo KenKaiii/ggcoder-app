@@ -113,6 +113,7 @@ export function SettingsScreen() {
             <SectionLabel>About</SectionLabel>
             <Txt variant="meta" tone="textSecondary">{`GG Coder ${APP_VERSION}`}</Txt>
             <Txt variant="caption" tone="textDim">Your computer runs the agents. This phone only steers them, end-to-end encrypted.</Txt>
+            <Txt variant="caption" tone="textDim">Icons: Solar Icons by 480 Design, under CC BY 4.0.</Txt>
             <Button label="GG Coder on GitHub" kind="text" onPress={() => void Linking.openURL('https://github.com/KenKaiii/gg-framework').catch(() => {})} layout={{ alignSelf: 'flex-start' }} />
           </View>
         </ScrollViewContent>

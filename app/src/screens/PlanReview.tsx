@@ -9,6 +9,7 @@ import { Button } from '../ui/Button'
 import { Screen } from '../ui/Screen'
 import { Txt } from '../ui/Txt'
 import { Markdown } from './chat/Markdown'
+import { ImageReaderContext } from './chat/ReplyImage'
 
 /** The plan the agent handed in: read it, then Accept, Revise (with feedback) or Reject. */
 export function PlanReviewScreen() {
@@ -50,7 +51,9 @@ export function PlanReviewScreen() {
       {review ? (
         <ScrollView layout={{ flex: 1 }}>
           <ScrollViewContent layout={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xl }}>
-            <Markdown text={review.content} />
+            <ImageReaderContext.Provider value={(path) => store.readImage(key, path)}>
+              <Markdown text={review.content} />
+            </ImageReaderContext.Provider>
           </ScrollViewContent>
         </ScrollView>
       ) : (

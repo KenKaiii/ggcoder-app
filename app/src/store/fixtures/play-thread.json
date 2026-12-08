@@ -1,0 +1,14 @@
+[
+  { "type": "ready", "data": { "provider": "anthropic", "running": false, "runState": "idle" } },
+  { "type": "play_prompt", "data": { "text": "Done: the login page loads again.", "playReply": { "from": "app", "messageId": "m1", "project": "/p/app", "sessionPath": "/s/c1.jsonl" } } },
+  { "type": "run_start", "data": { "runState": "running" } },
+  { "type": "tool_call_start", "data": { "toolCallId": "t1", "name": "read", "args": { "file_path": "/p/app/a.ts" } } },
+  { "type": "tool_call_end", "data": { "toolCallId": "t1", "result": "ok", "isError": false } },
+  { "type": "tool_call_start", "data": { "toolCallId": "t2", "name": "bash", "args": { "command": "pnpm test" } } },
+  { "type": "text_delta", "data": { "text": "Checking." } },
+  { "type": "tool_call_start", "data": { "toolCallId": "t3", "name": "ask_user", "args": {} } },
+  { "type": "tool_call_start", "data": { "toolCallId": "t4", "name": "edit", "args": { "file_path": "/p/app/a.ts" } } },
+  { "type": "run_end", "data": { "failed": false } },
+  { "type": "play_prompt", "data": { "text": "Fix the footer", "playMessage": { "from": "Pip", "messageId": "m2", "title": " Footer " } } },
+  { "type": "play_prompt", "data": { "text": "plain" } }
+]

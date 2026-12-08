@@ -26,30 +26,6 @@ export const PIXEL_ICONS = {
 
 export type PixelName = keyof typeof PIXEL_ICONS
 
-// The phone's stroke icon names mapped to the desktop's pixel grids. Names not listed here keep their stroke art.
-export const ICON_PIXEL: Readonly<Record<string, PixelName>> = {
-  back: 'back',
-  branch: 'branch',
-  camera: 'frame',
-  check: 'check',
-  chevronDown: 'down',
-  chevronRight: 'right',
-  close: 'close',
-  compose: 'add',
-  copy: 'copy',
-  file: 'file',
-  goal: 'goal',
-  menu: 'list',
-  more: 'dots',
-  paste: 'clip',
-  photo: 'film',
-  plus: 'plus',
-  send: 'send',
-  settings: 'gear',
-  spark: 'bolt',
-  stop: 'stop',
-}
-
 /** A grid's lit pixels as horizontal runs, one rect each. */
 export function pixelRuns(rows: readonly string[]): { x: number; y: number; w: number }[] {
   const runs: { x: number; y: number; w: number }[] = []

@@ -19,15 +19,14 @@ import { useTheme } from './theme'
 import { ChatScreen } from './screens/chat/Chat'
 import { Drawer } from './screens/Drawer'
 import { ElicitScreen } from './screens/Elicit'
-import { GoalNewScreen, GoalsScreen } from './screens/Goals'
 import { ModelSheet } from './screens/ModelSheet'
 import { MoreSheet } from './screens/More'
-import { NewSessionSheet } from './screens/NewSession'
+import { NeedsYouSheet } from './screens/NeedsYou'
+import { ChannelScreen } from './screens/play/Channel'
+import { NewChannelScreen } from './screens/play/NewChannel'
 import { PairScreen } from './screens/Pair'
 import { PlanReviewScreen } from './screens/PlanReview'
 import { SettingsScreen } from './screens/Settings'
-import { BranchesScreen, GitScreen, ShipScreen } from './screens/panels/Git'
-import { ChecklistScreen, FeatureMapScreen, FixAllScreen, MemoriesScreen, TasksScreen, TrophiesScreen } from './screens/panels/Project'
 
 const Stack = createStackNavigator<Routes>()
 const DRAWER_WIDTH_FRACTION = 0.84
@@ -127,9 +126,11 @@ function Shell() {
         style={{ background: t.c.panel, translateX: DRAWER_HIDDEN_X }}
       >
         <Drawer
-          onClose={() => setOpen(false)}
-          onNewSession={() => go(() => nav.push('NewSession', undefined))}
-          onGoals={() => go(() => nav.push('Goals'))}
+          onChannel={(c) => go(() => void store.openCaptain(c))}
+          onCoder={(c, k) => go(() => void store.openCoder(c, k))}
+          onChannelSettings={(c) => go(() => nav.push('Channel', { id: c.id }))}
+          onNeedsYou={() => go(() => nav.push('NeedsYou'))}
+          onNewChannel={() => go(() => nav.push('NewChannel'))}
           onSettings={() => go(() => nav.push('Settings'))}
         />
       </AccessibleView>
@@ -150,21 +151,12 @@ function Main() {
         <Stack.Screen name="Chat" component={Shell} options={{ headerShown: false }} />
         <Stack.Screen name="More" component={MoreSheet} options={sheet([0.62, 0.95])} />
         <Stack.Screen name="Model" component={ModelSheet} options={sheet([0.7, 0.95])} />
-        <Stack.Screen name="NewSession" component={NewSessionSheet} options={sheet([0.95])} />
         <Stack.Screen name="PlanReview" component={PlanReviewScreen} options={{ presentation: 'modal', headerShown: false }} />
         <Stack.Screen name="Elicit" component={ElicitScreen} options={sheet([0.7, 0.95])} />
-        <Stack.Screen name="Goals" component={GoalsScreen} options={{ title: 'Goals', headerTintColor: t.c.text }} />
-        <Stack.Screen name="GoalNew" component={GoalNewScreen} options={{ title: 'New goal', headerTintColor: t.c.text }} />
         <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: 'Settings', headerTintColor: t.c.text }} />
-        <Stack.Screen name="Git" component={GitScreen} options={{ title: 'Git', headerTintColor: t.c.text }} />
-        <Stack.Screen name="Ship" component={ShipScreen} options={{ title: 'Ship', headerTintColor: t.c.text }} />
-        <Stack.Screen name="Branches" component={BranchesScreen} options={{ title: 'Branches', headerTintColor: t.c.text }} />
-        <Stack.Screen name="Checklist" component={ChecklistScreen} options={{ title: 'Checklist', headerTintColor: t.c.text }} />
-        <Stack.Screen name="FeatureMap" component={FeatureMapScreen} options={{ title: 'Feature map', headerTintColor: t.c.text }} />
-        <Stack.Screen name="FixAll" component={FixAllScreen} options={{ title: 'Fix all', headerTintColor: t.c.text }} />
-        <Stack.Screen name="Tasks" component={TasksScreen} options={{ title: 'Tasks', headerTintColor: t.c.text }} />
-        <Stack.Screen name="Memories" component={MemoriesScreen} options={{ title: 'Memories', headerTintColor: t.c.text }} />
-        <Stack.Screen name="Trophies" component={TrophiesScreen} options={{ title: 'Trophies and rank', headerTintColor: t.c.text }} />
+        <Stack.Screen name="NeedsYou" component={NeedsYouSheet} options={sheet([0.7, 0.95])} />
+        <Stack.Screen name="NewChannel" component={NewChannelScreen} options={{ title: 'New channel', headerTintColor: t.c.text }} />
+        <Stack.Screen name="Channel" component={ChannelScreen} options={{ title: 'Channel', headerTintColor: t.c.text }} />
       </Stack.Navigator>
     </NavigationContainer>
   )

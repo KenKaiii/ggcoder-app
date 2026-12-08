@@ -9,6 +9,7 @@ import type { FontAsset } from 'nitro-ui-renderer'
 import { Accessible } from './Accessible.nitro'
 import { KeyboardDock } from './KeyboardDock.nitro'
 import { RichText } from './RichText.nitro'
+import { WebPage } from './WebPage.nitro'
 import type { AccessibleRole } from './types/AccessibleRole'
 import type { TextRun } from './types/TextRun'
 
@@ -23,6 +24,12 @@ export interface RichTextProps extends Omit<SharedViewProps, 'children'> {
   selectable?: boolean
   numberOfLines?: number
   onLinkPress?: (url: string) => void
+}
+
+export interface WebPageProps extends Omit<SharedViewProps, 'children'> {
+  html: string
+  scrollEnabled?: boolean
+  onContentHeight?: (height: number) => void
 }
 
 export interface KeyboardDockProps extends SharedViewProps {
@@ -48,6 +55,7 @@ declare module 'nitro-ui-renderer' {
     GGRichText: { view: RichText; props: RichTextProps }
     GGAccessible: { view: Accessible; props: AccessibleProps }
     GGKeyboardDock: { view: KeyboardDock; props: KeyboardDockProps }
+    GGWebPage: { view: WebPage; props: WebPageProps }
   }
 }
 
@@ -86,4 +94,12 @@ export const AccessibleView = registerView('GGAccessible', () => new Accessible(
 export const KeyboardDockView = registerView('GGKeyboardDock', () => new KeyboardDock(), {
   ...viewPropsSetters,
   gap: (v, g) => { v.gap = g ?? 0 },
+})
+
+/** A static HTML page: no page JavaScript, no network, links in the browser. Reports its height. */
+export const WebPageView = registerView('GGWebPage', () => new WebPage(), {
+  ...viewPropsSetters,
+  html: (v, html) => { v.html = html },
+  scrollEnabled: (v, s) => { v.scrollEnabled = s ?? false },
+  onContentHeight: (v, cb) => { v.onContentHeight = cb },
 })

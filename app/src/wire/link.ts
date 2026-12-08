@@ -18,6 +18,7 @@ import { Reassembler, splitFrame } from './frames'
 import type {
   ClientToRelay,
   HostToPhone,
+  HttpMethod,
   PhoneFrame,
   PhoneLiveSession,
   PhoneMachine,
@@ -25,6 +26,7 @@ import type {
   PhonePairingPayload,
   PhoneToHostBody,
   PhoneWelcome,
+  PlayState,
   RelayToClient,
 } from './protocol'
 
@@ -137,6 +139,7 @@ export class PhoneLink {
   private subs = new Map<string, Set<(type: string, data: unknown) => void>>()
   private statusListeners = new Set<(s: LinkStatus) => void>()
   private liveListeners = new Set<(sessions: PhoneLiveSession[]) => void>()
+  private playListeners = new Set<(state: PlayState) => void>()
   private onlineListeners = new Set<() => void>()
   private pairedListeners = new Set<(c: Credentials) => void>()
   private retryTimer: ReturnType<typeof setTimeout> | null = null
@@ -170,6 +173,11 @@ export class PhoneLink {
   onLive(cb: (sessions: PhoneLiveSession[]) => void): () => void {
     this.liveListeners.add(cb)
     return () => this.liveListeners.delete(cb)
+  }
+  /** Play's state: on every link, then whenever it changes. */
+  onPlay(cb: (state: PlayState) => void): () => void {
+    this.playListeners.add(cb)
+    return () => this.playListeners.delete(cb)
   }
   /** Each completed handshake (first connect, and every reconnect). */
   onOnline(cb: () => void): () => void {
@@ -489,6 +497,9 @@ export class PhoneLink {
       case 'live':
         for (const cb of [...this.liveListeners]) cb(msg.sessions)
         return
+      case 'play':
+        for (const cb of [...this.playListeners]) cb(msg.state)
+        return
       case 'bye':
         return this.finish('unpaired', 'This phone was unpaired on the computer.')
       default:
@@ -499,7 +510,7 @@ export class PhoneLink {
   // ── public calls ──
   /** One daemon route on the computer. Waits for the link while it reconnects. */
   request<T = unknown>(
-    method: 'GET' | 'POST' | 'DELETE',
+    method: HttpMethod,
     path: string,
     opts: { session?: string; body?: unknown; timeoutMs?: number } = {},
   ): Promise<Reply<T>> {
@@ -528,7 +539,7 @@ export class PhoneLink {
 
   /** Like request, but throws on a non-2xx reply with its error message. */
   async call<T = unknown>(
-    method: 'GET' | 'POST' | 'DELETE',
+    method: HttpMethod,
     path: string,
     opts: { session?: string; body?: unknown; timeoutMs?: number } = {},
   ): Promise<T> {

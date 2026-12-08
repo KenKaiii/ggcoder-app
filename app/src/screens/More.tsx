@@ -9,34 +9,23 @@ import { Tap } from '../ui/Tap'
 import { Txt } from '../ui/Txt'
 import { modelLabel } from './chat/composer-logic'
 
-type Target = 'Model' | 'Git' | 'Branches' | 'Checklist' | 'FeatureMap' | 'FixAll' | 'Tasks' | 'Memories' | 'Trophies'
+type Target = 'Model'
 
-/** The session's ⋯ menu: its model, its project's panels, and closing it. */
+/** The session's ⋯ menu: its model, and closing it. */
 export function MoreSheet() {
   const t = useTheme()
   const nav = useNav()
   const store = useStore()
   const { params } = useRoute() as { params: Routes['More'] }
   const session = useApp((s) => s.sessions[params.key])
-  const code = (session?.view.state?.mode ?? session?.mode ?? 'code') === 'code'
-  const git = session?.view.state?.isGitRepo === true
 
   const go = (to: Target) => {
     nav.goBack()
-    if (to === 'Trophies') nav.push('Trophies')
-    else nav.push(to, { key: params.key })
+    nav.push(to, { key: params.key })
   }
 
   const rows: { icon: IconName; label: string; detail?: string; to: Target; show: boolean }[] = [
     { icon: 'spark', label: 'Model and effort', detail: modelLabel(session?.view.state?.model), to: 'Model', show: true },
-    { icon: 'branch', label: 'Git', detail: session?.view.state?.gitBranch ?? undefined, to: 'Git', show: code && git },
-    { icon: 'branch', label: 'Branches', to: 'Branches', show: code && git },
-    { icon: 'check', label: 'Checklist', to: 'Checklist', show: code },
-    { icon: 'file', label: 'Feature map', to: 'FeatureMap', show: code },
-    { icon: 'check', label: 'Fix all', to: 'FixAll', show: code && git },
-    { icon: 'compose', label: 'Tasks', to: 'Tasks', show: code },
-    { icon: 'file', label: 'Memories', to: 'Memories', show: !code },
-    { icon: 'goal', label: 'Trophies and rank', to: 'Trophies', show: true },
   ]
 
   const close = () => {

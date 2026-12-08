@@ -84,6 +84,48 @@ export const palettes: Readonly<Record<ThemeName, Palette>> = {
   },
 }
 
+export type PlayTintName = 'grey' | 'sky' | 'butter' | 'sage' | 'sand' | 'lilac' | 'mint' | 'peri' | 'rose' | 'steel' | 'olive'
+
+/**
+ * Play's captain tints (gg-app/src/Play.css --play-*): the second hue. Each teammate
+ * keeps one: its face's dots, its name, and your bubbles in its thread (ink: playOnTint).
+ * Light: deeper, so the dots hold 3:1 on a light panel and white ink reads on them.
+ */
+export const playTints: Readonly<Record<ThemeName, Record<PlayTintName, string>>> = {
+  dark: {
+    grey: '#eceff2',
+    sky: '#5aa9ff',
+    butter: '#ffc940',
+    sage: '#4fd47e',
+    sand: '#ff9f43',
+    lilac: '#a985ff',
+    mint: '#2ee0c6',
+    peri: '#7f8fff',
+    rose: '#ff70b0',
+    steel: '#8fb6dc',
+    olive: '#b9dc4a',
+  },
+  light: {
+    grey: '#5a6068',
+    sky: '#1d62b5',
+    butter: '#7a5b00',
+    sage: '#1b7a3d',
+    sand: '#a6470a',
+    lilac: '#6034cc',
+    mint: '#0a7366',
+    peri: '#3a47cc',
+    rose: '#b3245f',
+    steel: '#355a80',
+    olive: '#4b6800',
+  },
+}
+
+/** Text on a Play tint (your bubbles). */
+export const playOnTint: Readonly<Record<ThemeName, string>> = { dark: '#15161a', light: '#ffffff' }
+
+/** A failed face's dots (dot-critter.ts FAILED_RGB). */
+export const playFailed = '#6d737b'
+
 export const type = {
   caption: 11,
   meta: 12,

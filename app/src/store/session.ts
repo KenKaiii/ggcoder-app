@@ -11,7 +11,10 @@ import type {
   QueuedMessage,
   SessionView,
   SubAgentLine,
+  ToolRow,
 } from './types'
+import type { PlayBubble } from '../wire/protocol'
+import { inToolBlock } from './tool-summary'
 
 export interface SessionEvent {
   type: string
@@ -25,6 +28,79 @@ const num = (v: unknown): number | undefined => (typeof v === 'number' && Number
 /** Keeps memory flat on long runs: the tool strip shows the latest few. */
 const LIVE_TOOL_CAP = 40
 const SUBAGENT_ACTIVITY_CAP = 12
+/** A tool's output kept on its row; the row shows less. */
+const TOOL_RESULT_CAP = 4000
+
+/** A started tool call joins the open tool block, or starts one after text or any other row (useAgentEvents withToolStart). */
+export function withToolStart(prev: Item[], row: ToolRow, id: number): Item[] {
+  const last = prev[prev.length - 1]
+  if (last?.kind === 'tools' && last.endedAt === undefined) {
+    if (last.tools.some((t) => t.toolCallId === row.toolCallId)) return prev
+    return [...prev.slice(0, -1), { ...last, tools: [...last.tools, row] }]
+  }
+  return [...prev, { kind: 'tools', id, tools: [row], ...(row.at !== undefined ? { startedAt: row.at } : {}) }]
+}
+
+/** A finished tool call fills in its row, wherever its block is (withToolEnd). */
+export function withToolEnd(prev: Item[], toolCallId: string, isError: boolean, result: string | undefined): Item[] {
+  for (let i = prev.length - 1; i >= 0; i--) {
+    const it = prev[i]!
+    if (it.kind !== 'tools') continue
+    const index = it.tools.findIndex((t) => t.toolCallId === toolCallId)
+    if (index === -1) continue
+    const tools = [...it.tools]
+    tools[index] = { ...tools[index]!, status: 'done', isError, ...(result !== undefined ? { result: result.slice(0, TOOL_RESULT_CAP) } : {}) }
+    const next = [...prev]
+    next[i] = { ...it, tools }
+    return next
+  }
+  return prev
+}
+
+/** Close a run's tool blocks: running rows are done, and its last block carries the turn's time (withToolsClosed). */
+export function withToolsClosed(prev: Item[], fromItemId: number, endedAt: number, turnMs: number): Item[] {
+  let lastIndex = -1
+  for (let i = prev.length - 1; i >= 0; i--) {
+    const it = prev[i]!
+    if (it.kind === 'tools' && it.id > fromItemId) {
+      lastIndex = i
+      break
+    }
+  }
+  if (lastIndex === -1) return prev
+  return prev.map((it, i) => {
+    if (it.kind !== 'tools' || it.id <= fromItemId || it.endedAt !== undefined) return it
+    return {
+      ...it,
+      endedAt,
+      ...(i === lastIndex ? { turnMs } : {}),
+      tools: it.tools.map((t) => (t.status === 'running' ? { ...t, status: 'done' as const } : t)),
+    }
+  })
+}
+
+/** The Play label a delivered prompt's frame carries, or null (useAgentEvents playBubbleOf). */
+export function playBubbleOf(d: Data): PlayBubble | null {
+  for (const [key, kind] of [
+    ['playMessage', 'message'],
+    ['playReply', 'reply'],
+  ] as const) {
+    const value = d[key]
+    if (typeof value === 'object' && value !== null) {
+      const { from, title, project, sessionPath } = value as Data
+      if (typeof from === 'string' && from) {
+        return {
+          kind,
+          from,
+          ...(typeof title === 'string' && title.trim() ? { title: title.trim() } : {}),
+          ...(typeof project === 'string' && project ? { project } : {}),
+          ...(typeof sessionPath === 'string' && sessionPath ? { sessionPath } : {}),
+        }
+      }
+    }
+  }
+  return null
+}
 
 export function isAskUserPrompt(v: unknown): v is AskUserPrompt {
   const p = v as AskUserPrompt | null
@@ -316,6 +392,14 @@ export function reduceSession(prev: SessionView, e: SessionEvent, now: number): 
       }
       break
     }
+    case 'play_prompt': {
+      // A message the daemon delivered (a job, a notice, or a coder's reply): no client sent it.
+      if (typeof d.text !== 'string') break
+      draft.endStreamingText()
+      const play = playBubbleOf(d)
+      draft.push({ kind: 'user', id: draft.nextId(), text: d.text, at: now, ...(play ? { play } : {}) })
+      break
+    }
     case 'run_stopped':
       draft.push({ kind: 'info', id: draft.nextId(), text: stoppedText(d.source) })
       break
@@ -328,6 +412,7 @@ export function reduceSession(prev: SessionView, e: SessionEvent, now: number): 
       s.running = true
       s.runState = 'running'
       draft.endStreamingText()
+      run.fromId = run.nextId - 1
       run.subagentGroupId = null
       run.compactionId = null
       run.turnEnded = false
@@ -368,6 +453,10 @@ export function reduceSession(prev: SessionView, e: SessionEvent, now: number): 
       const name = str(d.name, 'tool')
       const args = (d.args && typeof d.args === 'object' ? d.args : {}) as Record<string, unknown>
       s.liveTools = [...s.liveTools, { toolCallId, name, args, status: 'running' as const }].slice(-LIVE_TOOL_CAP)
+      if (inToolBlock(name)) {
+        const blockId = draft.nextId()
+        s.items = withToolStart(draft.items, { toolCallId, name, args, status: 'running', at: now }, blockId)
+      }
       if (name === 'subagent') {
         const agent: SubAgentLine = {
           toolCallId,
@@ -446,6 +535,7 @@ export function reduceSession(prev: SessionView, e: SessionEvent, now: number): 
       s.liveTools = s.liveTools.map((t): LiveTool =>
         t.toolCallId === id ? { ...t, status: 'done', isError, ...(result !== undefined ? { result } : {}) } : t,
       )
+      s.items = withToolEnd(draft.items, id, isError, result)
       draft.filter((it) => it.kind !== 'generating_image' || it.toolCallId !== id)
       const previews = details?.imagePreviews
       if (Array.isArray(previews) && previews.length > 0) {
@@ -543,6 +633,7 @@ export function reduceSession(prev: SessionView, e: SessionEvent, now: number): 
         return it
       })
       s.liveTools = []
+      s.items = withToolsClosed(draft.items, run.fromId, now, s.runStartedAt ? now - s.runStartedAt : 0)
       draft.filter((it) => it.kind !== 'generating_image')
       draft.patchSubagents((agents) =>
         agents.map((a) => (a.status === 'running' ? { ...a, status: cancelled ? 'error' : 'done' } : a)),

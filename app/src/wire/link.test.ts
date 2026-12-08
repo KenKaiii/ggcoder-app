@@ -170,3 +170,21 @@ describe('PhoneLink', () => {
     await until(() => link.status === 'online')
   })
 })
+
+describe('PhoneLink Play', () => {
+  test('play pushes reach onPlay, and PATCH/PUT requests go out as sent', async () => {
+    const pc = new FakeComputer()
+    const { link } = await paired(pc)
+    const states: unknown[] = []
+    link.onPlay((s) => states.push(s))
+    const state = { channels: [], requests: [] }
+    pc.send(pc.live()[0]!, { t: 'play', state })
+    await until(() => states.length === 1)
+    expect(states[0]).toEqual(state)
+
+    await link.call('PATCH', '/play/channels/web', { body: { name: 'site' } })
+    await link.call('PUT', '/play/channels/web/about', { body: { folder: '/p', text: 'A site.' } })
+    const methods = pc.received.flatMap((m) => (m.t === 'req' ? [`${m.method} ${m.path}`] : []))
+    expect(methods).toEqual(['PATCH /play/channels/web', 'PUT /play/channels/web/about'])
+  })
+})

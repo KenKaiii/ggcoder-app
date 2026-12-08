@@ -32,7 +32,7 @@ describe('session reducer', () => {
     expect(s.state?.thinkingLevel).toBe('high')
   })
 
-  test('tools stay in the live strip; sub-agents and images get rows; a new turn starts a new bubble', () => {
+  test('tools get a block; sub-agents and images get rows; a new turn starts a new bubble', () => {
     const during = play(tools.slice(0, 11))
     expect(during.liveTools.map((t) => [t.name, t.status])).toEqual([
       ['bash', 'done'],
@@ -46,8 +46,13 @@ describe('session reducer', () => {
     ])
     expect(kinds(play(tools.slice(0, 12)))).toContain('generating_image')
 
+    expect(only(during, 'tools')[0]).toMatchObject({ tools: [{ toolCallId: 't1', name: 'bash', status: 'done', result: '2 failed' }], startedAt: 1300 })
+    expect(only(during, 'tools')[0]!.endedAt).toBeUndefined()
+
     const s = play(tools)
-    expect(kinds(s)).toEqual(['assistant', 'subagent_group', 'images', 'assistant'])
+    expect(kinds(s)).toEqual(['assistant', 'tools', 'subagent_group', 'images', 'assistant'])
+    // run_start at 1100, run_end at 2600: the run's last block carries the turn's time.
+    expect(only(s, 'tools')[0]).toMatchObject({ endedAt: 2600, turnMs: 1500 })
     expect(only(s, 'images')[0]!.images).toEqual([{ src: 'data:image/png;base64,iVBORw0K', path: '/tmp/c.png' }])
     expect(s.liveTools).toEqual([])
     expect(s.tokens).toBe(50)
@@ -182,5 +187,55 @@ describe('history', () => {
     expect(items[2]).toMatchObject({ command: true })
     expect(items[7]).toMatchObject({ text: 'You stopped this run with Esc.' })
     expect(items[8]).toMatchObject({ after: 'changes', pr: { url: 'u' } })
+  })
+})
+
+describe('Play threads', () => {
+  test('delivered messages and replies become labelled user bubbles; tools group between text', async () => {
+    const thread = (await import('./fixtures/play-thread.json')).default as SessionEvent[]
+    const s = play(thread)
+    expect(kinds(s)).toEqual(['user', 'tools', 'assistant', 'tools', 'user', 'user'])
+    expect(only(s, 'user').map((u) => u.play ?? null)).toEqual([
+      { kind: 'reply', from: 'app', project: '/p/app', sessionPath: '/s/c1.jsonl' },
+      { kind: 'message', from: 'Pip', title: 'Footer' },
+      null,
+    ])
+    const [first, last] = only(s, 'tools')
+    // ask_user has its own row: it never joins a block. A run's still-running rows end with it.
+    expect(first!.tools.map((t) => [t.name, t.status])).toEqual([
+      ['read', 'done'],
+      ['bash', 'done'],
+    ])
+    expect(first!.turnMs).toBeUndefined()
+    expect(last!.tools.map((t) => t.name)).toEqual(['edit'])
+    expect(last).toMatchObject({ endedAt: 1900, turnMs: 700 })
+  })
+
+  test('history reads tool blocks and Play labels', () => {
+    const items = itemsFromHistory([
+      { role: 'user', text: 'Fix it', play: { kind: 'message', from: 'Pip', title: 'Fix' } },
+      { role: 'assistant', text: '', tools: { calls: [{ id: 'a', name: 'bash', args: { command: 'ls' }, isError: false, at: 5 }, { id: 'b', name: 'read', args: {}, isError: true, at: 9 }], turnMs: 4000 } },
+      { role: 'assistant', text: 'Done.' },
+    ] as HistoryEntry[])
+    expect(items.map((i) => i.kind)).toEqual(['user', 'tools', 'assistant'])
+    expect(items[0]).toMatchObject({ play: { kind: 'message', from: 'Pip', title: 'Fix' } })
+    expect(items[1]).toMatchObject({ kind: 'tools', startedAt: 5, endedAt: 9, turnMs: 4000, tools: [{ toolCallId: 'a', status: 'done', isError: false }, { toolCallId: 'b', isError: true }] })
+  })
+})
+
+describe('tool summaries', () => {
+  test('sum up a block the way the desktop does', async () => {
+    const { summarizeTools, workedFor, toolTarget, toolVerb } = await import('./tool-summary')
+    const rows = [
+      { name: 'bash', args: { command: 'pnpm test\nmore' }, status: 'done' as const },
+      { name: 'read', args: { file_path: '/a' }, status: 'done' as const },
+      { name: 'read', args: { file_path: '/a' }, status: 'done' as const },
+      { name: 'edit', args: { files: [{ file_path: '/a' }, { file_path: '/b' }] }, status: 'done' as const, isError: true },
+    ]
+    expect(summarizeTools(rows)).toBe('Ran 1 command · read 1 file · edited 2 files · 1 failed')
+    expect(workedFor(125_000, rows.slice(0, 1))).toBe('Worked for 2m 5s · ran 1 command')
+    expect(toolTarget('bash', rows[0]!.args)).toBe('pnpm test')
+    expect(toolTarget('edit', rows[3]!.args)).toBe('2 files')
+    expect(toolVerb('browser')).toBe('Used browser')
   })
 })

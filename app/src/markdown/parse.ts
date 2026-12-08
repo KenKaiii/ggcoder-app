@@ -1,5 +1,5 @@
 // Markdown to blocks of styled runs, for GGText. Covers what agents write:
-// headings, paragraphs, lists, quotes, fenced code, rules and tables.
+// headings, paragraphs, lists, quotes, fenced code, rules, tables and images.
 
 export interface Run {
   text: string
@@ -15,11 +15,14 @@ export type Block =
   | { type: 'heading'; level: number; runs: Run[] }
   | { type: 'item'; ordered: boolean; marker: string; depth: number; task?: boolean; done?: boolean; runs: Run[] }
   | { type: 'quote'; runs: Run[] }
-  | { type: 'code'; lang: string; text: string; open: boolean }
+  /** `inItem`: indented under a list item, so the list carries on past it. */
+  | { type: 'code'; lang: string; text: string; open: boolean; inItem?: true }
+  | { type: 'image'; alt: string; src: string }
   | { type: 'rule' }
   | { type: 'table'; rows: string[][] }
 
-const FENCE = /^(\s{0,3})(`{3,}|~{3,})\s*([\w+#.-]*)\s*$/
+const FENCE = /^(\s*)(`{3,}|~{3,})\s*([\w+#.-]*)\s*$/
+const IMAGE = /!\[([^\]\n]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/
 const RULE = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/
 const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/
@@ -40,16 +43,30 @@ export function parseBlocks(src: string): Block[] {
   let para: string[] = []
   const flush = () => {
     if (para.length === 0) return
-    blocks.push({ type: 'paragraph', runs: parseInline(para.join('\n')) })
+    // Images sit in paragraphs in markdown; here each is a block of its own.
+    const text = para.join('\n')
+    let at = 0
+    for (const m of text.matchAll(IMAGE)) {
+      const before = text.slice(at, m.index).trim()
+      if (before) blocks.push({ type: 'paragraph', runs: parseInline(before) })
+      blocks.push({ type: 'image', alt: m[1]!.trim(), src: m[2]! })
+      at = m.index + m[0].length
+    }
+    const rest = text.slice(at).trim()
+    if (rest) blocks.push({ type: 'paragraph', runs: parseInline(at === 0 ? text : rest) })
     para = []
   }
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!
     const fence = FENCE.exec(line)
-    if (fence) {
+    const indent = fence?.[1]!.replace(/\t/g, '    ').length ?? 0
+    // Four spaces in starts a fence only under a list item (an indented code block otherwise).
+    const inItem = indent >= 2 && para.length === 0 && blocks[blocks.length - 1]?.type === 'item'
+    if (fence && (indent <= 3 || inItem)) {
       flush()
       const marker = fence[2]!
+      const outdent = new RegExp(`^[ \\t]{0,${indent}}`)
       const body: string[] = []
       let closed = false
       for (i++; i < lines.length; i++) {
@@ -58,9 +75,9 @@ export function parseBlocks(src: string): Block[] {
           closed = true
           break
         }
-        body.push(l)
+        body.push(l.replace(outdent, ''))
       }
-      blocks.push({ type: 'code', lang: fence[3] ?? '', text: body.join('\n'), open: !closed })
+      blocks.push({ type: 'code', lang: fence[3] ?? '', text: body.join('\n'), open: !closed, ...(inItem ? { inItem: true as const } : {}) })
       continue
     }
     if (!line.trim()) {
@@ -118,6 +135,32 @@ export function parseBlocks(src: string): Block[] {
     para.push(line)
   }
   flush()
+  return numberLists(blocks)
+}
+
+/**
+ * Ordered items numbered as markdown shows them: from the list's first number, one up each
+ * item, so `1. 1. 1.` reads 1, 2, 3. A code block under an item keeps its list going; any other
+ * block ends it, and a list after it starts from its own first number (`4.` stays 4).
+ */
+function numberLists(blocks: Block[]): Block[] {
+  let counts: (number | undefined)[] = []
+  for (const b of blocks) {
+    if (b.type === 'code' && b.inItem) continue
+    if (b.type !== 'item') {
+      counts = []
+      continue
+    }
+    counts.length = b.depth + 1
+    if (!b.ordered) {
+      counts[b.depth] = undefined
+      continue
+    }
+    const written = parseInt(b.marker, 10)
+    const n = counts[b.depth] === undefined ? written : counts[b.depth]! + 1
+    counts[b.depth] = n
+    b.marker = `${n}${b.marker.slice(-1)}`
+  }
   return blocks
 }
 
@@ -162,6 +205,16 @@ export function parseInline(src: string): Run[] {
         flushBuf()
         emit(src.slice(i + ticks.length, end).replace(/^ (.+) $/, '$1'), { code: true })
         i = end + ticks.length
+        continue
+      }
+    }
+    if (ch === '!' && rest[1] === '[') {
+      // An image inside a list item or quote: a link to it, named by its alt text.
+      const m = /^!\[([^\]\n]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/.exec(rest)
+      if (m) {
+        flushBuf()
+        emit(m[1]!.trim() || 'image', { link: m[2]! })
+        i += m[0].length
         continue
       }
     }

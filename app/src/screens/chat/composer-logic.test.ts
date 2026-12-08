@@ -8,7 +8,8 @@ describe('composer', () => {
     expect(trigger('email me@x.dev')).toBeNull()
     expect(trigger('/comm')).toEqual({ kind: '/', query: 'comm', start: 0 })
     expect(trigger('/commit now')).toBeNull()
-    expect(trigger('!pnpm te')).toEqual({ kind: '!', query: 'pnpm te', start: 0 })
+    // `!` commands stay on the desktop: a `!` line is a plain message.
+    expect(trigger('!pnpm te')).toBeNull()
     expect(trigger('plain words')).toBeNull()
   })
 

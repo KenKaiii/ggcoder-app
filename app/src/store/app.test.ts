@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { FakeComputer, random, until } from '../test-support/fake-computer'
 import { PhoneLink, type Credentials, type LinkDeps } from '../wire/link'
 import { AppStore } from './app'
+import { channel } from '../test-support/play-fixtures'
 
 const timing = { backoffBaseMs: 5, backoffMaxMs: 20, handshakeMs: 500, requestMs: 2000 }
 const stores: AppStore[] = []
@@ -20,6 +21,7 @@ async function setup() {
   pairing.stop()
   let saved: Credentials | null = creds
   const opened: string[] = []
+  const imageReads: string[] = []
   let sessionNo = 1
   pc.handler = (msg, reply) => {
     if (msg.t === 'sub') {
@@ -31,6 +33,11 @@ async function setup() {
     if (msg.path === '/phone/open') {
       opened.push(JSON.stringify(msg.body))
       return reply({ t: 'res', id: msg.id, status: 200, body: { sessionId: `sid${sessionNo}`, sessionPath: '/s/a.jsonl', cwd: '/p' } })
+    }
+    if (msg.path.startsWith('/image?')) {
+      imageReads.push(msg.path)
+      if (msg.path.includes('missing')) return reply({ t: 'res', id: msg.id, status: 404, body: { error: 'no such file: missing.png' } })
+      return reply({ t: 'res', id: msg.id, status: 200, body: { mediaType: 'image/png', data: 'iVBORw0K' } })
     }
     if (msg.path === '/history') {
       return reply({ t: 'res', id: msg.id, status: 200, body: { history: [{ role: 'user', text: 'earlier' }, { role: 'assistant', text: 'reply' }] } })
@@ -44,10 +51,21 @@ async function setup() {
   })
   stores.push(store)
   await until(() => store.getState().link === 'online')
-  return { pc, store, opened, saved: () => saved, bump: () => sessionNo++ }
+  return { pc, store, opened, imageReads, saved: () => saved, bump: () => sessionNo++ }
 }
 
 describe('AppStore', () => {
+  test("reads a reply's local image once, through the session", async () => {
+    const { store, imageReads } = await setup()
+    const key = await store.openSession({ sessionPath: '/s/a.jsonl', cwd: '/p' })
+    expect(await store.readImage(key, 'out/shot 1.png')).toBe('data:image/png;base64,iVBORw0K')
+    expect(await store.readImage(key, 'out/shot 1.png')).toBe('data:image/png;base64,iVBORw0K')
+    expect(imageReads).toEqual(['/image?path=out%2Fshot%201.png'])
+    await expect(store.readImage(key, 'missing.png')).rejects.toThrow('no such file')
+    await expect(store.readImage(key, 'missing.png')).rejects.toThrow()
+    expect(imageReads).toHaveLength(3)
+  })
+
   test('opens a conversation with its history, then follows its events', async () => {
     const { store, pc } = await setup()
     const key = await store.openSession({ sessionPath: '/s/a.jsonl', cwd: '/p' })
@@ -158,5 +176,61 @@ describe('AppStore', () => {
     expect(pc.received.some((m) => m.t === 'req' && m.path === '/phone/forget')).toBe(true)
     expect(saved()).toBeNull()
     expect(store.getState().paired).toBeNull()
+  })
+})
+
+describe('AppStore Play', () => {
+  test('takes Play state from pushes, and loads it on demand', async () => {
+    const { store, pc } = await setup()
+    const state = { channels: [channel()], requests: [] }
+    pc.send(pc.live().at(-1)!, { t: 'play', state })
+    await until(() => store.getState().play !== null)
+    expect(store.getState().play).toEqual(state)
+    pc.handler = (msg, reply) => {
+      if (msg.t === 'req' && msg.path === '/play') reply({ t: 'res', id: msg.id, status: 500, body: { error: 'nope' } })
+    }
+    await store.loadPlay()
+    expect(store.getState().playError).toBe('nope')
+  })
+
+  test('opens a captain in its folder and a coder in its project, once each', async () => {
+    const { store, opened } = await setup()
+    const c = channel()
+    const lead = await store.openCaptain(c)
+    expect(JSON.parse(opened[0]!)).toEqual({ mode: 'code', cwd: c.dir, sessionPath: '/s/lead.jsonl' })
+    expect(store.getState().sessions[lead]!.play).toEqual({ channelId: 'web', project: null })
+    expect(await store.openCaptain(channel({ leadSessionPath: undefined }))).toBe(lead)
+    await store.openCoder(c, { project: '/p/app', sessionPath: '/s/c1.jsonl' })
+    expect(JSON.parse(opened[1]!)).toEqual({ mode: 'code', cwd: '/p/app', sessionPath: '/s/c1.jsonl' })
+    await expect(store.openCoder(c, { project: '/p/app', sessionPath: null })).rejects.toThrow("app's job hasn't started yet.")
+  })
+
+  test("sends each channel action to Play's route with its method", async () => {
+    const { store, pc } = await setup()
+    pc.handler = (msg, reply) => {
+      if (msg.t !== 'req') return
+      const body = msg.path === '/play/channels' ? { channel: channel({ id: 'new' }) } : { ok: true, folders: [], about: {}, channel: channel() }
+      reply({ t: 'res', id: msg.id, status: 200, body })
+    }
+    const made = await store.createChannel({ name: ' new ', folders: ['/p/app', '/p/site'], watches: { '/p/site': { ci: false, pr: true } } })
+    expect(made.skipped).toEqual([])
+    await store.updateChannel('new', { name: 'renamed' })
+    await store.removeProject('new', '/p/app')
+    await store.setAbout('new', '/p/site', 'A site.')
+    await store.refreshAbout('new', '/p/site')
+    await store.answerRequest({ sessionId: 's9', askId: 'q1' }, { a: 'yes' })
+    await store.removeChannel('new')
+    const sent = pc.received.flatMap((m) => (m.t === 'req' && m.path.startsWith('/play') ? [[m.method, m.path, m.session ?? null, m.body ?? null]] : []))
+    expect(sent).toEqual([
+      ['POST', '/play/channels', null, { name: 'new' }],
+      ['POST', '/play/channels/new/folders', null, { path: '/p/app' }],
+      ['POST', '/play/channels/new/folders', null, { path: '/p/site', watch: { ci: false, pr: true } }],
+      ['PATCH', '/play/channels/new', null, { name: 'renamed' }],
+      ['DELETE', '/play/channels/new/folders', null, { path: '/p/app' }],
+      ['PUT', '/play/channels/new/about', null, { folder: '/p/site', text: 'A site.' }],
+      ['POST', '/play/channels/new/about/refresh', null, { folder: '/p/site' }],
+      ['POST', '/play/answer', null, { sessionId: 's9', askId: 'q1', answers: { a: 'yes' } }],
+      ['DELETE', '/play/channels/new', null, null],
+    ])
   })
 })

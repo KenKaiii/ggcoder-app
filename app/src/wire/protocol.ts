@@ -1,5 +1,5 @@
-// The phone link's wire types. A copy of @kenkaiiii/gg-protocol phone.ts (the
-// desktop side); change both together.
+// The phone link's wire types. A copy of @kenkaiiii/gg-protocol phone.ts and
+// play.ts (the desktop side); change both together.
 
 export type WorkspaceMode = 'code' | 'chat' | 'motion'
 export type ChatAgentId = 'general' | 'therapist' | 'research'
@@ -49,10 +49,12 @@ export interface PhoneWelcome {
   device?: { id: string; token: string }
 }
 
+export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
+
 export interface PhoneRequest {
   t: 'req'
   id: number
-  method: 'GET' | 'POST' | 'DELETE'
+  method: HttpMethod
   path: string
   session?: string
   body?: unknown
@@ -71,12 +73,15 @@ export interface PhoneLiveSession {
   status: 'run' | 'ask' | 'idle'
   window: boolean
   phone: boolean
+  /** A Play thread: its channel, and the project for a coder (null: the captain). */
+  play?: { channelId: string; project: string | null }
 }
 
 export type HostToPhone = { q: number } & (
   | { t: 'res'; id: number; status: number; body: unknown }
   | { t: 'evt'; session: string; type: string; data: unknown }
   | { t: 'live'; sessions: PhoneLiveSession[] }
+  | { t: 'play'; state: PlayState }
   | { t: 'pong' }
   | { t: 'bye'; reason: 'unpaired' }
 )
@@ -95,4 +100,106 @@ export interface PhonePairingPayload {
   secret: string
   name: string
   exp: number
+}
+
+// ── Play (gg-protocol play.ts) ──
+
+export type PlayCritterBody = 'wide' | 'round' | 'tall' | 'diamond' | 'gem'
+export type PlayCritterEars = 'cat' | 'round' | 'horn' | 'antenna' | 'none'
+export type PlayCritterEyes = 'normal' | 'close' | 'big' | 'wide'
+export type PlayTint = 'grey' | 'sky' | 'butter' | 'sage' | 'sand' | 'lilac' | 'mint' | 'peri' | 'rose' | 'steel' | 'olive'
+
+export interface PlayCritter {
+  body: PlayCritterBody
+  ears: PlayCritterEars
+  eyes: PlayCritterEyes
+  tint: PlayTint
+}
+
+export interface PlayLead {
+  name: string
+  critter: PlayCritter
+}
+
+export interface PlayWatch {
+  ci: boolean
+  pr: boolean
+}
+
+export interface PlayChannel {
+  id: string
+  name: string
+  lead: PlayLead
+  folders: string[]
+  about: Record<string, string>
+  watch: PlayWatch
+  projectWatch: Record<string, PlayWatch>
+  leadSessionPath?: string
+  createdAt: string
+}
+
+export type PlayCoderStatus = 'queued' | 'working' | 'asking'
+
+export interface PlayCoderState {
+  project: string
+  /** Its job's session, or null while the job waits to start. */
+  sessionPath: string | null
+  title: string
+  status: PlayCoderStatus
+  queued: number
+}
+
+export interface PlayChannelState extends PlayChannel {
+  /** The channel's folder: its captain session's cwd. */
+  dir: string
+  status: 'idle' | 'working' | 'asking'
+  /** Projects still being read; the captain starts once this is empty. */
+  reading: string[]
+  coders: PlayCoderState[]
+}
+
+export interface PlayAskOption {
+  label: string
+  value?: string
+  hint?: string
+  recommended?: boolean
+}
+
+export interface PlayAskQuestion {
+  id: string
+  question: string
+  kind: 'confirm' | 'choice' | 'multi' | 'text'
+  detail?: string
+  options?: PlayAskOption[]
+  allowOther?: boolean
+}
+
+export interface PlayRequest {
+  sessionId: string
+  channelId: string
+  /** The coder's project; null: the captain asked. */
+  project: string | null
+  sessionPath: string | null
+  askId: string
+  questions: PlayAskQuestion[]
+}
+
+export interface PlayState {
+  channels: PlayChannelState[]
+  requests: PlayRequest[]
+}
+
+/** A user bubble's Play label: a job or notice, or a coder's reply. */
+export interface PlayBubble {
+  kind: 'message' | 'reply'
+  from: string
+  title?: string
+  project?: string
+  sessionPath?: string
+}
+
+export interface PlayChannelUpdateInput {
+  name?: string
+  watch?: Partial<PlayWatch>
+  projectWatch?: { folder: string; watch: Partial<PlayWatch> }
 }

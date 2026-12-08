@@ -1,6 +1,7 @@
 // A resumed conversation's transcript, rebuilt from GET /history the way the
 // desktop hydrates it (gg-app/src/agent.ts HistoryEntry).
 import { readChatError, stoppedText } from './session'
+import type { PlayBubble } from '../wire/protocol'
 import type { Item, PrRef } from './types'
 
 export interface HistoryEntry {
@@ -27,6 +28,14 @@ export interface HistoryEntry {
   prCard?: PrRef & { after?: 'ship' | 'changes' }
   toolImages?: { src: string; path?: string }[]
   subagentGroup?: { agentName?: string; status: 'done' | 'error'; toolUseCount: number }[]
+  /** A run of tool calls between reply text (same as live `tools` items). */
+  tools?: {
+    calls: { id: string; name: string; args: Record<string, unknown>; isError: boolean; result?: string; at?: number }[]
+    /** The turn's last block: the turn's time, for "Worked for …". */
+    turnMs?: number
+  }
+  /** A Play message or a coder's reply, on a user entry. */
+  play?: PlayBubble
 }
 
 export function itemsFromHistory(entries: readonly HistoryEntry[]): Item[] {
@@ -83,6 +92,26 @@ export function itemsFromHistory(entries: readonly HistoryEntry[]): Item[] {
       })
       continue
     }
+    if (e.tools?.calls.length) {
+      const calls = e.tools.calls
+      items.push({
+        kind: 'tools',
+        id: next(),
+        tools: calls.map((c) => ({
+          toolCallId: c.id,
+          name: c.name,
+          args: c.args ?? {},
+          status: 'done' as const,
+          isError: c.isError === true,
+          ...(c.result !== undefined ? { result: c.result } : {}),
+          ...(c.at !== undefined ? { at: c.at } : {}),
+        })),
+        ...(calls[0]?.at !== undefined ? { startedAt: calls[0].at } : {}),
+        endedAt: calls[calls.length - 1]?.at ?? 0,
+        ...(e.tools.turnMs !== undefined ? { turnMs: e.tools.turnMs } : {}),
+      })
+      continue
+    }
     if (e.toolImages?.length) {
       items.push({ kind: 'images', id: next(), images: e.toolImages })
       continue
@@ -125,6 +154,7 @@ export function itemsFromHistory(entries: readonly HistoryEntry[]): Item[] {
         ...(e.command ? { command: true } : {}),
         ...(e.ken ? { ken: true } : {}),
         ...(e.kenSent ? { kenSent: true } : {}),
+        ...(e.play ? { play: e.play } : {}),
       })
       continue
     }

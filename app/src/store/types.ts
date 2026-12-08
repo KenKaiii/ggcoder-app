@@ -1,5 +1,6 @@
 // The phone's model of a session, mirroring the desktop's transcript items
 // (gg-app/src/transcript-item.ts) for what a phone shows.
+import type { PlayBubble } from '../wire/protocol'
 
 export interface AskOption {
   label: string
@@ -58,6 +59,29 @@ export interface LiveTool {
   result?: string
 }
 
+/** One tool call in a chat tool block. */
+export interface ToolRow {
+  toolCallId: string
+  name: string
+  args: Record<string, unknown>
+  status: 'running' | 'done'
+  isError?: boolean
+  result?: string
+  /** Epoch ms the call started (live) or was recorded (history). */
+  at?: number
+}
+
+/** A run of tool calls between two stretches of reply text. */
+export interface ToolsItem {
+  kind: 'tools'
+  id: number
+  tools: ToolRow[]
+  startedAt?: number
+  endedAt?: number
+  /** The turn's last block: its header reads "Worked for …". */
+  turnMs?: number
+}
+
 export type HookKind = 'ideal' | 'verification' | 'loop_break' | 'regrounding'
 
 /** Where each streamed chunk of a live reply starts, and when it landed (for the heat). */
@@ -78,10 +102,13 @@ export type Item =
       queued?: boolean
       ken?: boolean
       kenSent?: boolean
+      /** A Play message delivered to this thread (a job or notice), or a coder's reply. */
+      play?: PlayBubble
     }
   | { kind: 'assistant'; id: number; text: string; at?: number; live?: boolean; marks?: StreamMark[] }
   | { kind: 'ken'; id: number; text: string; live?: boolean }
   | { kind: 'info'; id: number; text: string }
+  | ToolsItem
   | ({ kind: 'error'; id: number } & ChatError)
   | { kind: 'security'; id: number; rule: string; target: string }
   | { kind: 'hook'; id: number; hook: HookKind }
@@ -183,6 +210,8 @@ export interface SessionView {
     shellRows: Record<string, number>
     /** An Accept's decision row, kept to lead the fresh transcript its reset starts. */
     pendingDecision: 'accepted' | null
+    /** Items after this id belong to the run going on (its tool blocks close at run_end). */
+    fromId: number
   }
 }
 
@@ -219,6 +248,7 @@ export function emptySession(sessionId: string): SessionView {
       ackedQueue: {},
       shellRows: {},
       pendingDecision: null,
+      fromId: 0,
     },
   }
 }

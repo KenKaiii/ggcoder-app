@@ -1,34 +1,21 @@
-import { memo, useEffect, useState } from 'react'
+import { createContext, memo, useContext, useEffect, useState } from 'react'
 import { Image, ScrollView, ScrollViewContent, View } from 'nitro-ui-renderer'
-import { ImageLoader } from 'nitro-ui-renderer/hybrids'
 import { AccessibleView, RichTextView } from 'app-ggtext'
 import { heatSpans } from '../../markdown/heat'
 import { useReducedMotion } from '../../store/prefs'
-import type { Item, SubAgentLine } from '../../store/types'
+import { summarizeTools, toolTarget, toolVerb, workedFor } from '../../store/tool-summary'
+import type { Item, SubAgentLine, ToolsItem } from '../../store/types'
 import { useTheme } from '../../theme'
-import { over } from '../../theme/tokens'
-import { fromBase64 } from '../../wire/bytes'
+import { over, type PlayTintName } from '../../theme/tokens'
+import type { PlayBubble, PlayCritter } from '../../wire/protocol'
+import { dataUrlImage } from '../../ui/data-image'
+import { DotFace } from '../../ui/DotFace'
 import { Glyph } from '../../ui/Glyph'
+import { Icon } from '../../ui/Icon'
+import { Tap } from '../../ui/Tap'
 import { monoRuns, toTextRuns } from '../../ui/runs'
 import { Txt } from '../../ui/Txt'
 import { Markdown } from './Markdown'
-
-// ── images from data URLs ──
-const loaders = new Map<string, ImageLoader>()
-export function dataUrlImage(src: string): ImageLoader | null {
-  const cached = loaders.get(src)
-  if (cached) return cached
-  const m = /^data:[^;]+;base64,(.+)$/.exec(src)
-  if (!m) return null
-  const loader = new ImageLoader(async () => {
-    const bytes = fromBase64(m[1]!)
-    if (!bytes) throw new Error('This image is damaged.')
-    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
-  })
-  if (loaders.size > 64) loaders.delete(loaders.keys().next().value!)
-  loaders.set(src, loader)
-  return loader
-}
 
 function Thumbs({ images, align = 'flex-start' }: { images: { src: string; path?: string }[]; align?: 'flex-start' | 'flex-end' }) {
   const t = useTheme()
@@ -47,9 +34,133 @@ function Thumbs({ images, align = 'flex-start' }: { images: { src: string; path?
   )
 }
 
+// ── Play's skin (gg-app/src/play-skin.ts) ──
+
+/** Who a Play message is from: the face and name its row wears. */
+export interface PlayFace {
+  name: string
+  critter: PlayCritter
+}
+
+/** Set while the chat shows a Play thread: your bubbles take its agent's tint, and its replies its face. */
+export interface PlaySkin {
+  /** The tint of the agent this thread talks to: your bubbles take it. */
+  tint: PlayTintName
+  agent: PlayFace
+  /** Every face in the room by name, for messages delivered from someone else. */
+  faces: Readonly<Record<string, PlayCritter>>
+  /** A channel: many speakers, so the captain's replies wear its face and name too. */
+  channel: boolean
+  /** Open the coder session a reply came from (its Open work link). */
+  onOpenCoder?: (project: string, sessionPath: string) => void
+  /** Replies continuing the run of the row above: no face or name again. */
+  continues: ReadonlySet<number>
+}
+
+export const PlaySkinContext = createContext<PlaySkin | null>(null)
+const usePlaySkin = () => useContext(PlaySkinContext)
+
+/** Play's grey face, for a sender the room has no face for. */
+const GREY: PlayCritter = { body: 'wide', ears: 'cat', eyes: 'normal', tint: 'grey' }
+
+/** Assistant rows that continue the row above (same author, nothing between): play-skin.ts playRunIds. */
+export function playRunIds(items: readonly Item[]): Set<number> {
+  const out = new Set<number>()
+  for (let i = 1; i < items.length; i++) if (items[i]!.kind === 'assistant' && items[i - 1]!.kind === 'assistant') out.add(items[i]!.id)
+  return out
+}
+
+/** An agent's row in a Play thread: its face beside the body, its name above (unless it continues a run). */
+function PlayAgentRow({ face, continues, children, foot }: { face: PlayFace; continues: boolean; children: React.ReactNode; foot?: React.ReactNode }) {
+  const t = useTheme()
+  return (
+    <View layout={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'flex-start' }}>
+      <View layout={{ width: 28 }}>{continues ? null : <DotFace critter={face.critter} size={28} />}</View>
+      <View layout={{ flex: 1, gap: 2 }}>
+        {!continues && <Txt variant="meta" color={t.play.tint[face.critter.tint]} fontWeight="semibold" numberOfLines={1}>{face.name}</Txt>}
+        {children}
+        {foot}
+      </View>
+    </View>
+  )
+}
+
+/** The "Reply from app:" line the captain's prompt carries: the mark says it instead. */
+const REPLY_PREFIX = /^Reply from [^\n]*:[ \t]*\n+/
+
+/** A message someone else sent into this thread (a job, a notice, a coder's reply): "Message from [face] Pip", then theirs. */
+function PlayFromMark({ play, text, skin }: { play: PlayBubble; text: string; skin: PlaySkin | null }) {
+  const t = useTheme()
+  const [open, setOpen] = useState(true)
+  const face: PlayFace = { name: play.from, critter: skin?.faces[play.from] ?? GREY }
+  const body = play.kind === 'reply' ? text.replace(REPLY_PREFIX, '') : (play.title ?? text)
+  const openCoder = skin?.onOpenCoder
+  const work = play.kind === 'reply' && play.project && play.sessionPath && openCoder ? () => openCoder(play.project!, play.sessionPath!) : null
+  const what = play.kind === 'reply' ? 'Reply from' : 'Message from'
+  return (
+    <View layout={{ gap: t.space.xs }}>
+      <Tap onPress={() => setOpen(!open)} label={`${what} ${face.name}`} hint={open ? 'Hides it' : 'Shows it'} expanded={open} layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs, minHeight: 32 }}>
+        <Txt variant="caption" tone="textDim">{what}</Txt>
+        <DotFace critter={face.critter} size={16} />
+        <Txt variant="caption" tone="textSecondary" fontWeight="semibold" numberOfLines={1} layout={{ flexShrink: 1 }}>{face.name}</Txt>
+        <Icon name={open ? 'chevronDown' : 'chevronRight'} size={14} tone="textDim" />
+      </Tap>
+      {open && (
+        <PlayAgentRow
+          face={face}
+          continues={false}
+          foot={
+            work ? (
+              <Tap onPress={work} label={`Open ${face.name}'s work`} layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs, alignSelf: 'flex-start', minHeight: 36 }}>
+                <Icon name="window" size={14} tone="textSecondary" />
+                <Txt variant="meta" tone="textSecondary">Open work</Txt>
+              </Tap>
+            ) : undefined
+          }
+        >
+          <Markdown text={body} />
+        </PlayAgentRow>
+      )}
+    </View>
+  )
+}
+
+// ── tool blocks (gg-app/src/ToolActivity.tsx) ──
+
+/** A run of tool calls: a one-line summary that opens onto each call. Live, only the newest is open. */
+export function ToolBlock({ item, latest }: { item: ToolsItem; latest: boolean }) {
+  const t = useTheme()
+  const [choice, setChoice] = useState<boolean | undefined>(undefined)
+  const live = item.endedAt === undefined
+  const open = choice ?? (live && latest)
+  const running = item.tools.some((r) => r.status === 'running')
+  const summary = !live && item.turnMs !== undefined ? workedFor(item.turnMs, item.tools) : summarizeTools(item.tools)
+  return (
+    <View layout={{ gap: t.space.xs }}>
+      <Tap onPress={() => setChoice(!open)} label={summary} expanded={open} layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, minHeight: 32 }}>
+        {live && running ? <Glyph status="run" /> : <View layout={{ width: 16, alignItems: 'center' }}><Icon name={open ? 'chevronDown' : 'chevronRight'} size={14} tone="textDim" /></View>}
+        <Txt variant="meta" tone="textSecondary" numberOfLines={1} layout={{ flex: 1 }}>{summary}</Txt>
+      </Tap>
+      {open &&
+        item.tools.map((r) => {
+          const target = toolTarget(r.name, r.args)
+          return (
+            <View key={r.toolCallId} layout={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center', paddingLeft: t.space.xs }}>
+              <Glyph status={r.status === 'running' ? 'run' : r.isError ? 'bad' : 'ok'} size={14} />
+              <Txt variant="caption" tone="textSecondary">{toolVerb(r.name)}</Txt>
+              {target ? <Txt variant="caption" tone="textDim" mono numberOfLines={1} layout={{ flex: 1 }}>{target}</Txt> : <View layout={{ flex: 1 }} />}
+            </View>
+          )
+        })}
+    </View>
+  )
+}
+
 // ── rows ──
 function UserRow({ item }: { item: Extract<Item, { kind: 'user' }> }) {
   const t = useTheme()
+  const skin = usePlaySkin()
+  if (item.play) return <PlayFromMark play={item.play} text={item.text} skin={skin} />
   const text = item.command ? item.text.split(/\s/)[0]! : item.text
   return (
     <View layout={{ alignItems: 'flex-end', gap: t.space.xs, paddingLeft: '15%' }}>
@@ -57,13 +168,13 @@ function UserRow({ item }: { item: Extract<Item, { kind: 'user' }> }) {
       {text.trim() !== '' && (
         <View
           layout={{ paddingHorizontal: t.space.md + 2, paddingVertical: t.space.sm + 2 }}
-          style={{ background: over(t.c.wash, t.c.glass), cornerRadius: t.radius.bubble, opacity: item.queued ? 0.6 : 1 }}
+          style={{ background: skin ? t.play.tint[skin.tint] : over(t.c.wash, t.c.glass), cornerRadius: t.radius.bubble, opacity: item.queued ? 0.6 : 1 }}
         >
           <RichTextView
             runs={toTextRuns([{ text, ...(item.command ? { code: true } : {}) }])}
             fontSize={t.type.read}
             lineHeightMultiple={t.type.readLeading}
-            color={t.c.text}
+            color={skin ? t.play.onTint : t.c.text}
             codeBackground="rgba(0,0,0,0)"
             monoFont={t.mono}
           />
@@ -89,7 +200,11 @@ function AssistantRow({ item }: { item: Extract<Item, { kind: 'assistant' }> }) 
     const timer = setInterval(() => setNow(Date.now()), 150)
     return () => clearInterval(timer)
   }, [warm, item.text.length])
-  return <Markdown text={item.text} heat={spans} />
+  const skin = usePlaySkin()
+  const reply = <Markdown text={item.text} heat={spans} />
+  // In a channel the captain is one speaker of several: its face and name, like a member's.
+  if (skin?.channel) return <PlayAgentRow face={skin.agent} continues={skin.continues.has(item.id)}>{reply}</PlayAgentRow>
+  return reply
 }
 
 function Line({ status, text, tone = 'textDim' }: { status?: Parameters<typeof Glyph>[0]['status']; text: string; tone?: 'textDim' | 'textSecondary' | 'error' | 'text' }) {
@@ -171,6 +286,8 @@ export const ItemRow = memo(function ItemRow({ item, slots }: { item: Item; slot
       )
     case 'info':
       return <Line text={item.text} />
+    case 'tools':
+      return <ToolBlock item={item} latest={false} />
     case 'error':
       return (
         <View layout={{ gap: 2 }}>
