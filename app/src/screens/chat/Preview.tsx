@@ -1,18 +1,19 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ScrollView, ScrollViewContent, View, type ViewRef } from 'nitro-ui-renderer'
+import { ScrollView, ScrollViewContent, Text, View, type ViewRef } from 'nitro-ui-renderer'
 import { RichTextView, WebPageView } from 'app-ggtext'
 import { chartMarkup, type ChartInks } from '../../markdown/chart/chart-svg'
 import type { ChartSpec } from '../../markdown/chart/chat-chart'
 import { htmlPreviewDocument } from '../../markdown/html-preview'
 import type { Diagram as DiagramData } from '../../markdown/mermaid'
-import { clipboard, haptic } from '../../platform'
+import { languageLabel } from '../../markdown/code-language'
 import { useTheme, type Theme } from '../../theme'
-import { over } from '../../theme/tokens'
-import { IconButton } from '../../ui/Button'
+import { mix } from '../../theme/tokens'
+import { monoWidth } from '../../ui/mono-width'
 import { monoRuns } from '../../ui/runs'
 import { Tap } from '../../ui/Tap'
 import { contentKey, useRememberedToggle } from '../../ui/remembered'
 import { Txt } from '../../ui/Txt'
+import { CodeFrame, CodeLines, CodeTabs, useCopy } from './CodeBlock'
 import { Diagram } from './Diagram'
 
 /** A page in the chat grows with its content up to here, then scrolls inside (desktop: 420). */
@@ -52,25 +53,99 @@ function Page({ html, cacheKey }: { html: string; cacheKey: string }) {
         setHeight(h)
       }}
       layout={{ height: Math.min(PAGE_MAX, height) }}
-      style={{ background: over(t.c.codeBg, t.c.glass), cornerRadius: t.radius.control }}
+      style={{ background: t.c.field }}
     />
   )
 }
 
+/** A word on the diagram's rule (desktop .mermaid-act): dim Cascadia, a 44pt hit. */
+function RuleKey({ label, spoken, onPress }: { label: string; spoken: string; onPress: () => void }) {
+  const t = useTheme()
+  return (
+    <Tap onPress={onPress} label={spoken} layout={{ justifyContent: 'center', paddingHorizontal: t.space.xs }}>
+      <Text font={t.mono} fontSize={12} lineHeight={17} color={t.c.textDim}>{label}</Text>
+    </Tap>
+  )
+}
+
+/** Under a diagram (desktop .mermaid-rule): a rule holding "mermaid · source · copy". */
+function MermaidRule({ source, showSource, onToggleSource }: { source: string; showSource?: boolean; onToggleSource?: () => void }) {
+  const t = useTheme()
+  const [copied, copy] = useCopy(source)
+  const line = <View layout={{ flex: 1, height: 1 }} style={{ background: mix(t.c.panel, t.c.text, 0.22) }} />
+  const dot = <Text font={t.mono} fontSize={12} lineHeight={17} color={t.c.textDim}>·</Text>
+  return (
+    <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
+      {line}
+      <Text font={t.mono} fontSize={12} lineHeight={17} color={t.c.textDim}>mermaid</Text>
+      {onToggleSource && (
+        <>
+          {dot}
+          <RuleKey label={showSource ? 'diagram' : 'source'} spoken={showSource ? 'Show the diagram' : 'Show the source'} onPress={onToggleSource} />
+        </>
+      )}
+      {dot}
+      <RuleKey label={copied ? 'copied' : 'copy'} spoken={copied ? 'Copied' : 'Copy the source'} onPress={copy} />
+      {line}
+    </View>
+  )
+}
+
+/** The source as written, in dim Cascadia, scrolling sideways. */
+function Source({ text }: { text: string }) {
+  const t = useTheme()
+  return (
+    <ScrollView showsHorizontalScrollIndicator={false} layout={{ flex: 0, flexDirection: 'row' }}>
+      <ScrollViewContent layout={{ flexDirection: 'row', width: monoWidth(text.trim() || ' ', 13) }}>
+        <RichTextView runs={monoRuns([{ text: text.trim() || ' ', color: t.c.textSecondary }])} fontSize={13} lineHeightMultiple={19 / 13} monoFont={t.mono} codeBackground="rgba(0,0,0,0)" color={t.c.textSecondary} />
+      </ScrollViewContent>
+    </ScrollView>
+  )
+}
+
+/** A mermaid diagram straight on the reply (desktop MermaidBlock): no box, centred, over its rule. */
+function Mermaid({ source, body }: { source: string; body: Extract<PreviewBody, { kind: 'diagram' | 'failed' }> }) {
+  const t = useTheme()
+  const [showSource, setShowSource] = useRememberedToggle(contentKey('mermaid', source), false)
+  if (body.kind === 'failed') {
+    return (
+      <View layout={{ gap: t.space.sm, marginVertical: t.space.xs }}>
+        {/* ui-design: keep middot-join — the desktop MermaidBlock's own failure line and "source · copy" rule (the user's Ruled design-lab pick) */}
+        <Text font={t.mono} fontSize={12} lineHeight={17} color={t.c.textMuted}>{`× couldn't draw this · ${body.error}`}</Text>
+        <Source text={source} />
+        <MermaidRule source={source} />
+      </View>
+    )
+  }
+  return (
+    <View layout={{ gap: t.space.sm, marginVertical: t.space.xs }}>
+      {showSource ? <Source text={source} /> : <Diagram diagram={body.diagram} background={t.c.panel} />}
+      <MermaidRule source={source} showSource={showSource} onToggleSource={() => setShowSource(!showSource)} />
+    </View>
+  )
+}
+
+const TABS = [
+  { id: 'preview', label: 'Preview' },
+  { id: 'code', label: 'Code' },
+] as const
+
 /**
- * A fence that draws as something (desktop CodePreview): a diagram, an html page or a chart,
- * with Preview and Code tabs and Copy. A fence that can't be drawn says why and shows its code.
+ * A fence that draws as something (desktop CodePreview). A mermaid diagram sits on the reply;
+ * a chart or an html page takes the code block's frame with Preview and Code tabs. A fence that
+ * can't be drawn says why and shows its code.
  */
 export function Preview({ lang, source, body }: { lang: string; source: string; body: PreviewBody }) {
+  if (lang.toLowerCase() === 'mermaid' && (body.kind === 'diagram' || body.kind === 'failed')) return <Mermaid source={source} body={body} />
+  return <DrawnFence lang={lang} source={source} body={body} />
+}
+
+function DrawnFence({ lang, source, body }: { lang: string; source: string; body: PreviewBody }) {
   const t = useTheme()
   const failed = body.kind === 'failed'
-  // A diagram's Code tab stays chosen when its row comes back (desktop MermaidBlock).
-  const [showCode, setShowCode] = useRememberedToggle(body.kind === 'diagram' ? contentKey('mermaid', source) : null, failed)
-  const view: 'preview' | 'code' = failed || showCode ? 'code' : 'preview'
-  const setView = (id: 'preview' | 'code') => setShowCode(id === 'code')
+  const [view, setView] = useState<'preview' | 'code'>(failed ? 'code' : 'preview')
   const host = useRef<ViewRef>(null)
   const [width, setWidth] = useState(lastWidth)
-  const surface = over(t.c.codeBg, t.c.glass)
   useEffect(() => {
     const id = setTimeout(() => {
       const w = Math.round(host.current?.getFrame().width ?? 0)
@@ -83,62 +158,23 @@ export function Preview({ lang, source, body }: { lang: string; source: string; 
   }, [])
 
   const page = useMemo(() => {
-    const base = { scheme: t.name, background: surface, text: t.c.text } as const
+    const base = { scheme: t.name, background: t.c.field, text: t.c.text } as const
     if (body.kind === 'html') return htmlPreviewDocument(source, base)
     if (body.kind === 'chart' && width > 0) return htmlPreviewDocument(chartMarkup(body.spec, width - 2 * PAGE_INSET, chartInks(t)), { ...base, padding: PAGE_INSET })
     return null
-  }, [body, source, width, t, surface])
-
-  const copy = () => {
-    clipboard.set(source)
-    haptic('success')
-  }
-  const tab = (id: 'preview' | 'code', label: string) => (
-    <Tap
-      onPress={() => setView(id)}
-      role="tab"
-      selected={view === id}
-      label={label}
-      layout={{ paddingHorizontal: t.space.md, justifyContent: 'center', minHeight: 32 }}
-      style={{ cornerRadius: t.radius.control, ...(view === id ? { background: t.c.washStrong } : {}) }}
-    >
-      <Txt variant="meta" tone={view === id ? 'bright' : 'textMuted'} fontWeight={view === id ? 'semibold' : 'regular'}>{label}</Txt>
-    </Tap>
-  )
+  }, [body, source, width, t])
 
   let content: ReactNode
-  if (view === 'code') {
-    content = (
-      <ScrollView showsHorizontalScrollIndicator={false} layout={{ flex: 0 }}>
-        <ScrollViewContent layout={{ flexDirection: 'row', paddingHorizontal: t.space.md, paddingBottom: t.space.md }}>
-          <RichTextView runs={monoRuns([{ text: source || ' ', color: t.c.text }])} fontSize={t.type.meta + 1} lineHeightMultiple={1.4} monoFont={t.mono} codeBackground="rgba(0,0,0,0)" color={t.c.text} />
-        </ScrollViewContent>
-      </ScrollView>
-    )
-  } else if (body.kind === 'diagram') {
-    content = (
-      <View layout={{ paddingHorizontal: t.space.md, paddingBottom: t.space.md }}>
-        <Diagram diagram={body.diagram} background={surface} />
-      </View>
-    )
-  } else if (page) {
-    content = <Page html={page} cacheKey={`${body.kind}:${width}:${source}`} />
-  } else {
-    content = <View layout={{ height: heights.get(`${body.kind}:${width}:${source}`) ?? PAGE_FIRST }} />
-  }
+  if (failed || view === 'code') content = <CodeLines text={source} wrapped={false} />
+  else if (page) content = <Page html={page} cacheKey={`${body.kind}:${width}:${source}`} />
+  else content = <View layout={{ height: heights.get(`${body.kind}:${width}:${source}`) ?? PAGE_FIRST }} />
 
   return (
-    <View ref={host} layout={{ marginVertical: t.space.xs }} style={{ background: surface, cornerRadius: t.radius.control }}>
-      <View layout={{ flexDirection: 'row', alignItems: 'center', paddingLeft: t.space.md, gap: t.space.xs, minHeight: 44 }}>
-        <Txt variant="caption" tone="textDim" mono layout={{ flex: 1 }}>{lang || 'code'}</Txt>
-        {!failed && tab('preview', 'Preview')}
-        {!failed && tab('code', 'Code')}
-        <IconButton icon="copy" label={`Copy ${lang || 'code'}`} tone="textDim" onPress={copy} />
-      </View>
-      {failed && (
-        <Txt variant="caption" tone="textMuted" layout={{ paddingHorizontal: t.space.md, paddingBottom: t.space.sm }}>{`Couldn't draw this: ${body.error}`}</Txt>
-      )}
-      {content}
+    <View ref={host}>
+      <CodeFrame tag={languageLabel(lang)} copyText={source} keys={failed ? undefined : <CodeTabs tabs={TABS} value={view} onChange={setView} />}>
+        {failed && <Txt variant="meta" tone="textMuted" layout={{ paddingHorizontal: 10, paddingVertical: t.space.sm }}>{`Couldn't draw this: ${body.error}`}</Txt>}
+        {content}
+      </CodeFrame>
     </View>
   )
 }

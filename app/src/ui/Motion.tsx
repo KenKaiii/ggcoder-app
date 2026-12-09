@@ -1,5 +1,5 @@
-import { useEffect, useRef, type ReactNode } from 'react'
-import { AnimationCurve, View, type ViewRef } from 'nitro-ui-renderer'
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { AnimationCurve, View, type ViewProps, type ViewRef } from 'nitro-ui-renderer'
 import { useReducedMotion } from '../store/prefs'
 import { useTheme } from '../theme'
 
@@ -56,5 +56,188 @@ export function Breathe({ active, children }: { active: boolean; children: React
       v.opacity = 1
     }
   }, [active, reduced])
+  return <View ref={ref}>{children}</View>
+}
+
+/** Turns its child clockwise, a third of a turn per step (iOS animates the shorter way, so never more). Still under Reduce Motion. */
+export function Spin({ active, periodMs = 1960, children }: { active: boolean; periodMs?: number; children: ReactNode }) {
+  const reduced = useReducedMotion()
+  const ref = useRef<ViewRef>(null)
+  useEffect(() => {
+    const v = ref.current
+    if (!v) return
+    v.setRotation(0)
+    if (!active || reduced) return
+    let angle = 0
+    const stepMs = periodMs / 3
+    const step = () => {
+      angle = (angle + 120) % 360
+      v.animate(stepMs / 1000, AnimationCurve.Linear, () => v.setRotation(angle)).startAnimation()
+    }
+    step()
+    const timer = setInterval(step, stepMs)
+    return () => {
+      clearInterval(timer)
+      v.setRotation(0)
+    }
+  }, [active, reduced, periodMs])
+  return <View ref={ref}>{children}</View>
+}
+
+/** Its child brightens and settles back over `periodMs` (the desktop's shimmer, as a pulse): `over` fades in on top of `base`. */
+export function Pulse({ active, base, over, periodMs = 2400 }: { active: boolean; base: ReactNode; over: ReactNode; periodMs?: number }) {
+  const reduced = useReducedMotion()
+  const ref = useRef<ViewRef>(null)
+  useEffect(() => {
+    const v = ref.current
+    if (!v) return
+    v.opacity = 0
+    if (!active || reduced) return
+    let lit = false
+    const half = periodMs / 2
+    const step = () => {
+      lit = !lit
+      v.animate(half / 1000, AnimationCurve.EaseInOut, () => {
+        v.opacity = lit ? 1 : 0
+      }).startAnimation()
+    }
+    step()
+    const timer = setInterval(step, half)
+    return () => {
+      clearInterval(timer)
+      v.opacity = 0
+    }
+  }, [active, reduced, periodMs])
+  return (
+    <View>
+      {base}
+      <View ref={ref} layout={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} isUserInteractionEnabled={false}>
+        {over}
+      </View>
+    </View>
+  )
+}
+
+/** Fades in on mount and out when `leaving` (the working line's 240ms). Instant under Reduce Motion. */
+export function Fade({ leaving, children }: { leaving: boolean; children: ReactNode }) {
+  const t = useTheme()
+  const reduced = useReducedMotion()
+  const ref = useRef<ViewRef>(null)
+  // Hidden before the first frame, so it never flashes in at full ink.
+  useLayoutEffect(() => {
+    if (ref.current && !reduced) ref.current.opacity = 0
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  useEffect(() => {
+    const v = ref.current
+    if (!v) return
+    if (reduced) {
+      v.opacity = leaving ? 0 : 1
+      return
+    }
+    // A list row renders inside UIKit's snapshot update, which runs with animations off: start after it.
+    const id = setTimeout(() => {
+      v.animate(t.motion.mediumMs / 1000, AnimationCurve.EaseOut, () => {
+        v.opacity = leaving ? 0 : 1
+      }).startAnimation()
+    }, 0)
+    return () => clearTimeout(id)
+  }, [leaving, reduced, t.motion.mediumMs])
+  return (
+    <View ref={ref}>
+      {children}
+    </View>
+  )
+}
+
+/** How far a new chat row rises as it fades in. */
+const ARRIVE_RISE = 8
+
+/**
+ * A chat row that has just arrived (your message, the first words of a reply, a finished turn's foot)
+ * fades in and rises into place. One bound again while scrolling shows whole at once, and so does
+ * everything under Reduce Motion. `id` says which row this is: list rows are reused.
+ */
+export function Arrive({ id, fresh, children }: { id: string | number; fresh: boolean; children: ReactNode }) {
+  const t = useTheme()
+  const reduced = useReducedMotion()
+  const ref = useRef<ViewRef>(null)
+  const played = useRef<string | number | null>(null)
+  useLayoutEffect(() => {
+    const v = ref.current
+    if (!v || played.current === id) return
+    if (!fresh || reduced) {
+      played.current = null
+      v.opacity = 1
+      v.setTranslation(0, 0, 0)
+      return
+    }
+    played.current = id
+    v.opacity = 0
+    v.setTranslation(0, ARRIVE_RISE, 0)
+    // A list row renders inside UIKit's snapshot update, which runs with animations off: start after it.
+    setTimeout(() => {
+      if (ref.current !== v) return
+      v.animate(t.motion.mediumMs / 1000, AnimationCurve.EaseOut, () => {
+        v.opacity = 1
+        v.setTranslation(0, 0, 0)
+      }).startAnimation()
+    }, 0)
+  }, [id, fresh, reduced, t.motion.mediumMs])
+  return <View ref={ref}>{children}</View>
+}
+
+/** Hidden until `shown`, then fades in (at once under Reduce Motion). Hiding again is immediate. */
+export function Show({ shown, layout, children }: { shown: boolean; layout?: NonNullable<ViewProps['layout']>; children: ReactNode }) {
+  const t = useTheme()
+  const reduced = useReducedMotion()
+  const ref = useRef<ViewRef>(null)
+  const was = useRef(shown)
+  useLayoutEffect(() => {
+    const v = ref.current
+    if (!v) return
+    const rising = shown && !was.current
+    was.current = shown
+    if (!rising || reduced) {
+      v.opacity = shown ? 1 : 0
+      return
+    }
+    v.animate(t.motion.mediumMs / 1000, AnimationCurve.EaseOut, () => {
+      v.opacity = 1
+    }).startAnimation()
+  }, [shown, reduced, t.motion.mediumMs])
+  // Hidden, it takes no touches: a drag on a list nobody can see would unpin it from its newest row.
+  return <View ref={ref} isUserInteractionEnabled={shown} {...(layout ? { layout } : {})}>{children}</View>
+}
+
+/** How far a floating pill rises as it comes in, and sinks as it goes. */
+const FLOAT_RISE = 8
+
+/** A floating pill: fades and rises in when mounted, sinks and fades when `leaving`. Instant under Reduce Motion. */
+export function Float({ leaving, children }: { leaving: boolean; children: ReactNode }) {
+  const t = useTheme()
+  const reduced = useReducedMotion()
+  const ref = useRef<ViewRef>(null)
+  useLayoutEffect(() => {
+    const v = ref.current
+    if (!v || reduced) return
+    v.opacity = 0
+    v.setTranslation(0, FLOAT_RISE, 0)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  useEffect(() => {
+    const v = ref.current
+    if (!v) return
+    const settle = () => {
+      v.opacity = leaving ? 0 : 1
+      v.setTranslation(0, leaving ? FLOAT_RISE : 0, 0)
+    }
+    if (reduced) {
+      settle()
+      return
+    }
+    const id = setTimeout(() => v.animate(t.motion.mediumMs / 1000, AnimationCurve.EaseOut, settle).startAnimation(), 0)
+    return () => clearTimeout(id)
+  }, [leaving, reduced, t.motion.mediumMs])
   return <View ref={ref}>{children}</View>
 }

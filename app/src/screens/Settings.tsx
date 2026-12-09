@@ -11,7 +11,7 @@ import { Screen } from '../ui/Screen'
 import { SectionLabel } from '../ui/SectionLabel'
 import { Tap } from '../ui/Tap'
 import { Txt } from '../ui/Txt'
-import { linkLine } from './Drawer'
+import { linkLine } from './link-line'
 
 export const APP_VERSION = '0.1.0'
 
@@ -62,6 +62,13 @@ export function SettingsScreen() {
               <Glyph status={line.status} />
               <Txt variant="meta" tone="textDim" layout={{ flex: 1 }}>{line.text}</Txt>
             </View>
+            {store.inDemo ? (
+              <>
+                <Txt variant="caption" tone="textDim">The demo: sample threads on this phone, nothing reaches a computer.</Txt>
+                <Button label="Leave the demo" onPress={() => void unpair()} busy={busy} layout={{ alignSelf: 'flex-start' }} />
+              </>
+            ) : (
+              <>
             {paired && <Txt variant="caption" tone="textDim">{`Through ${paired.relay.replace(/^wss?:\/\//, '')}. Only encrypted messages pass through it.`}</Txt>}
             {confirm ? (
               <View layout={{ gap: t.space.sm }}>
@@ -73,6 +80,8 @@ export function SettingsScreen() {
               </View>
             ) : (
               <Button label="Unpair this phone" kind="danger" onPress={() => setConfirm(true)} layout={{ alignSelf: 'flex-start' }} />
+            )}
+              </>
             )}
           </View>
 

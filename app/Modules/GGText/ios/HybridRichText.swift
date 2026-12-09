@@ -6,7 +6,7 @@ internal import UIKit
 final class HybridRichText: HybridRichTextSpec {
   typealias AllowedChildrenType = Never
 
-  let view = RichTextView()
+  let view = RichTextPool.take()
   let layoutNode = LayoutNode()
   weak var parentReference: (any HybridViewSpec)?
   var gestureRecognizers: [any HybridGestureRecognizerSpec] = []
@@ -47,6 +47,10 @@ final class HybridRichText: HybridRichTextSpec {
     }
   }
 
+  var ink = false
+  var heatColor: Double = 0 { didSet { view.heat = .gg(heatColor) ?? .systemOrange } }
+  private var hasText = false
+
   func afterUpdate() throws {
     guard needsText else { return }
     guard fontSize.isFinite, fontSize > 0 else { throw RuntimeError("fontSize must be positive.") }
@@ -58,7 +62,17 @@ final class HybridRichText: HybridRichTextSpec {
     for run in runs {
       text.append(NSAttributedString(string: run.text, attributes: run.attributes(style)))
     }
+    let old = view.attributedText?.string ?? ""
     view.attributedText = text
+    // Only new text inks: a new view's whole text, or what follows the part the old text shares.
+    let kept = hasText ? sharedPrefixLength(old as NSString, text.string as NSString) : 0
+    view.dropInk(after: kept)
+    if ink, text.length > kept {
+      view.inkIn(NSRange(location: kept, length: text.length - kept))
+    } else {
+      view.repaintInk()
+    }
+    hasText = true
     needsText = false
     NLMarkDirty(layoutNode.ref)
   }
@@ -77,5 +91,42 @@ final class HybridRichText: HybridRichTextSpec {
       if heightMode == NLMeasureExactly { mh = height } else if heightMode == NLMeasureAtMost { mh = min(mh, height) }
       return NLSize(width: mw, height: mh)
     }
+  }
+}
+
+/// How many UTF-16 units two strings share from the start.
+private func sharedPrefixLength(_ a: NSString, _ b: NSString) -> Int {
+  let count = min(a.length, b.length)
+  var i = 0
+  while i < count, a.character(at: i) == b.character(at: i) { i += 1 }
+  // Never split a surrogate pair.
+  if i > 0, i < count, UTF16.isLeadSurrogate(a.character(at: i - 1)) { i -= 1 }
+  return i
+}
+
+/// Text views made ahead of time. Making one takes about a millisecond, and a reply entering the chat
+/// needs several at once; taken from here, that cost is paid while the app is idle instead.
+enum RichTextPool {
+  private static let capacity = 24
+  private static var spare: [RichTextView] = []
+  private static var observer: CFRunLoopObserver?
+
+  static func take() -> RichTextView {
+    let view = spare.popLast() ?? RichTextView()
+    refill()
+    return view
+  }
+
+  /// Tops the pool up, two views each time the main run loop is about to sleep.
+  private static func refill() {
+    guard observer == nil, spare.count < capacity else { return }
+    let made = CFRunLoopObserverCreateWithHandler(kCFAllocatorDefault, CFRunLoopActivity.beforeWaiting.rawValue, true, 0) { _, _ in
+      for _ in 0..<2 where spare.count < capacity { spare.append(RichTextView()) }
+      guard spare.count >= capacity, let done = observer else { return }
+      CFRunLoopRemoveObserver(CFRunLoopGetMain(), done, .commonModes)
+      observer = nil
+    }
+    observer = made
+    CFRunLoopAddObserver(CFRunLoopGetMain(), made, .commonModes)
   }
 }

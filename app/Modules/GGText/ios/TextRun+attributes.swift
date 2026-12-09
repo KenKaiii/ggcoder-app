@@ -25,16 +25,27 @@ extension TextRun {
       }
     }
     let paragraph = NSMutableParagraphStyle()
-    if style.lineHeightMultiple > 0 {
-      paragraph.minimumLineHeight = scaled * style.lineHeightMultiple
-      paragraph.maximumLineHeight = scaled * style.lineHeightMultiple
+    let multiple = leading.map { CGFloat($0) } ?? style.lineHeightMultiple
+    if multiple > 0 {
+      let line = scaled * multiple
+      paragraph.minimumLineHeight = line
+      paragraph.maximumLineHeight = line
     }
     paragraph.lineBreakMode = .byWordWrapping
+    if let gapBefore { paragraph.paragraphSpacingBefore = CGFloat(gapBefore) }
+    if let indent {
+      paragraph.headIndent = CGFloat(indent)
+      paragraph.firstLineHeadIndent = CGFloat(firstIndent ?? indent)
+      // A list marker, then a tab to where the item's text starts.
+      paragraph.tabStops = [NSTextTab(textAlignment: .left, location: CGFloat(indent))]
+      paragraph.defaultTabInterval = 8
+    }
     var attrs: [NSAttributedString.Key: Any] = [
       .font: font,
       .foregroundColor: UIColor.gg(color) ?? style.color,
       .paragraphStyle: paragraph,
     ]
+    if let heading { attrs[.accessibilityTextHeadingLevel] = NSNumber(value: Int(heading)) }
     if code { attrs[.backgroundColor] = style.codeBackground }
     if strike { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
     if let link, let url = URL(string: link) {

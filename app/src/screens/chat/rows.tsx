@@ -1,10 +1,15 @@
-import { createContext, memo, useContext, useEffect, useState } from 'react'
-import { Image, ScrollView, ScrollViewContent, View } from 'nitro-ui-renderer'
+import { createContext, memo, useContext, useEffect, useRef, useState } from 'react'
+import { Image, View, type ViewRef } from 'nitro-ui-renderer'
 import { AccessibleView, RichTextView } from 'app-ggtext'
-import { heatSpans } from '../../markdown/heat'
-import { useReducedMotion } from '../../store/prefs'
-import { summarizeTools, toolKind, toolTarget, toolVerb, workedFor } from '../../store/tool-summary'
-import type { Item, SubAgentLine, ToolRow, ToolsItem } from '../../store/types'
+import { displayStreamingMarkdown } from '../../markdown/streaming-markdown'
+import { workedFor } from '../../store/tool-summary'
+import { markerArt, whenLabel, type TimeLabel } from '../../store/turn'
+import { autopilotCopy, chatErrorCopy, chatErrorTone, describeCompaction, describeHook, describePlanDecision, describeSecurityBlock, dotLookFor, KEN_CRITTER, pickCritter, subAgentCritter, summarizeCritters, type PlanDecision } from '../../store/notice-copy'
+import { PLAN_OUTCOME_WORD, segmentDoneMarkers, hasDoneMarker } from '../../store/plan-steps'
+import { clipboard, haptic } from '../../platform'
+import { elapsed } from './working'
+import type { Item, ToolsItem } from '../../store/types'
+import { CritterLine } from '../../ui/CritterLine'
 import { useTheme } from '../../theme'
 import { over, type PlayTintName } from '../../theme/tokens'
 import type { PlayBubble, PlayCritter } from '../../wire/protocol'
@@ -14,9 +19,8 @@ import { Glyph } from '../../ui/Glyph'
 import { Icon } from '../../ui/Icon'
 import { Tap } from '../../ui/Tap'
 import { monoRuns, toTextRuns } from '../../ui/runs'
-import { Button } from '../../ui/Button'
 import { Txt } from '../../ui/Txt'
-import { contentKey, rememberChoice, rememberedChoice, useRememberedToggle } from '../../ui/remembered'
+import { contentKey, useRememberedToggle } from '../../ui/remembered'
 import { Markdown } from './Markdown'
 import { ProofCard, VideoCard } from './ProofCard'
 
@@ -52,12 +56,10 @@ export interface PlaySkin {
   agent: PlayFace
   /** Every face in the room by name, for messages delivered from someone else. */
   faces: Readonly<Record<string, PlayCritter>>
-  /** A channel: many speakers, so the captain's replies wear its face and name too. */
+  /** A channel (the captain's thread), not a coder's. */
   channel: boolean
   /** Open the coder session a reply came from (its Open work link). */
   onOpenCoder?: (project: string, sessionPath: string) => void
-  /** Replies continuing the run of the row above: no face or name again. */
-  continues: ReadonlySet<number>
 }
 
 export const PlaySkinContext = createContext<PlaySkin | null>(null)
@@ -66,24 +68,25 @@ const usePlaySkin = () => useContext(PlaySkinContext)
 /** Play's grey face, for a sender the room has no face for. */
 const GREY: PlayCritter = { body: 'wide', ears: 'cat', eyes: 'normal', tint: 'grey' }
 
-/** Assistant rows that continue the row above (same author, nothing between): play-skin.ts playRunIds. */
-export function playRunIds(items: readonly Item[]): Set<number> {
-  const out = new Set<number>()
-  for (let i = 1; i < items.length; i++) if (items[i]!.kind === 'assistant' && items[i - 1]!.kind === 'assistant') out.add(items[i]!.id)
-  return out
-}
+/** Inside a reply bubble, as inside yours. */
+const BUBBLE_PAD_X = 14
+const BUBBLE_PAD_Y = 10
+/**
+ * A reply that isn't plain paragraphs takes the bubble's whole width. A code block, table or math would be
+ * squeezed; a list, quote or heading row is measured before its marker's room comes off, so the bubble
+ * came up a line short and its last line spilled out.
+ */
+const WIDE_REPLY = /^\s*(```|~~~|\$\$|\|.*\|\s*$|[-*+]\s|\d+[.)]\s|>|#{1,6}\s)/m
 
-/** An agent's row in a Play thread: its face beside the body, its name above (unless it continues a run). */
-function PlayAgentRow({ face, continues, children, foot }: { face: PlayFace; continues: boolean; children: React.ReactNode; foot?: React.ReactNode }) {
+/** An agent's reply in Play (desktop .play-own / .play-msg .assistant-text): a bubble on the wash, hugging its text. */
+function ReplyBubble({ wide, children }: { wide: boolean; children: React.ReactNode }) {
   const t = useTheme()
   return (
-    <View layout={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'flex-start' }}>
-      <View layout={{ width: 28 }}>{continues ? null : <DotFace critter={face.critter} size={28} />}</View>
-      <View layout={{ flex: 1, gap: 2 }}>
-        {!continues && <Txt variant="meta" color={t.play.tint[face.critter.tint]} fontWeight="semibold" numberOfLines={1}>{face.name}</Txt>}
-        {children}
-        {foot}
-      </View>
+    <View
+      layout={{ alignSelf: wide ? 'stretch' : 'flex-start', maxWidth: '100%', paddingHorizontal: BUBBLE_PAD_X, paddingVertical: BUBBLE_PAD_Y }}
+      style={{ background: t.c.wash, cornerRadius: t.radius.bubble }}
+    >
+      {children}
     </View>
   )
 }
@@ -109,255 +112,289 @@ function PlayFromMark({ play, text, skin }: { play: PlayBubble; text: string; sk
         <Icon name={open ? 'chevronDown' : 'chevronRight'} size={14} tone="textDim" />
       </Tap>
       {open && (
-        <PlayAgentRow
-          face={face}
-          continues={false}
-          foot={
-            work ? (
-              <Tap onPress={work} label={`Open ${face.name}'s work`} layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs, alignSelf: 'flex-start', minHeight: 36 }}>
-                <Icon name="window" size={14} tone="textSecondary" />
-                <Txt variant="meta" tone="textSecondary">Open work</Txt>
-              </Tap>
-            ) : undefined
-          }
-        >
-          <Markdown text={body} />
-        </PlayAgentRow>
+        <View layout={{ gap: 2 }}>
+          <ReplyBubble wide={WIDE_REPLY.test(body)}>
+            <Markdown text={body} />
+          </ReplyBubble>
+          {work && (
+            <Tap onPress={work} label={`Open ${face.name}'s work`} layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs, alignSelf: 'flex-start', minHeight: 36, paddingLeft: BUBBLE_PAD_X }}>
+              <Icon name="window" size={14} tone="textSecondary" />
+              <Txt variant="meta" tone="textSecondary">Open work</Txt>
+            </Tap>
+          )}
+        </View>
       )}
     </View>
   )
 }
 
-// ── tool blocks (gg-app/src/ToolActivity.tsx) ──
-
-/** Output lines a row shows before "Show all N lines". */
-export const TOOL_OUTPUT_PREVIEW_LINES = 12
-
-/** What a call ran and gave back (desktop ToolOutput): the command, then its output's head until asked. */
-function ToolOutput({ row }: { row: ToolRow }) {
-  const t = useTheme()
-  const [all, setAll] = useState(false)
-  const call = toolKind(row.name) === 'command' && typeof row.args.command === 'string' ? `$ ${row.args.command}` : null
-  const result = row.result?.replace(/\s+$/, '') ?? ''
-  const lines = result ? result.split('\n') : []
-  const capped = !all && lines.length > TOOL_OUTPUT_PREVIEW_LINES
-  const shown = capped ? lines.slice(0, TOOL_OUTPUT_PREVIEW_LINES).join('\n') : result
-  const text = [call, row.status === 'running' ? null : shown].filter(Boolean).join('\n')
+/**
+ * A tool block that ends its turn: the phone shows no tool calls (the working line says what's going on
+ * while they run), only how the turn went and when.
+ */
+export function ToolsTurnEnd({ item, at }: { item: ToolsItem; at?: number }) {
   return (
-    <View layout={{ gap: t.space.xs, marginLeft: t.space.xl }}>
-      {text ? (
-        <ScrollView showsHorizontalScrollIndicator={false} layout={{ flex: 0 }} style={{ background: over(t.c.codeBg, t.c.glass), cornerRadius: t.radius.control }}>
-          <ScrollViewContent layout={{ flexDirection: 'row', padding: t.space.md }}>
-            <RichTextView
-              runs={monoRuns([...(call ? [{ text: call + (row.status !== 'running' && shown ? '\n' : ''), color: t.c.textSecondary }] : []), ...(row.status !== 'running' && shown ? [{ text: shown, color: row.isError ? t.c.error : t.c.textDim }] : [])])}
-              fontSize={t.type.caption + 1}
-              lineHeightMultiple={1.35}
-              monoFont={t.mono}
-              codeBackground="rgba(0,0,0,0)"
-            />
-          </ScrollViewContent>
-        </ScrollView>
-      ) : null}
-      {row.status === 'running' ? <Txt variant="caption" tone="textDim">Still running…</Txt> : !result ? <Txt variant="caption" tone="textDim">No output</Txt> : null}
-      {capped && <Button label={`Show all ${lines.length} lines`} kind="text" onPress={() => setAll(true)} layout={{ alignSelf: 'flex-start' }} />}
-    </View>
-  )
-}
-
-/** One call in an open block: its verb and target; tapping it shows what it ran and gave back. */
-function ToolRowView({ row }: { row: ToolRow }) {
-  const t = useTheme()
-  const [open, setOpen] = useRememberedToggle(`tool-row:${row.toolCallId}`, false)
-  const target = toolTarget(row.name, row.args)
-  const state = row.status === 'running' ? 'running' : row.isError ? 'failed' : 'done'
-  return (
-    <View layout={{ gap: t.space.xs }}>
-      <Tap
-        onPress={() => setOpen(!open)}
-        label={`${toolVerb(row.name)}${target ? ` ${target}` : ''}${state === 'failed' ? ', failed' : state === 'running' ? ', running' : ''}`}
-        hint={open ? 'Hides its output' : 'Shows its output'}
-        expanded={open}
-        layout={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center', paddingLeft: t.space.xs, minHeight: 32 }}
-      >
-        <Glyph status={state === 'running' ? 'run' : state === 'failed' ? 'bad' : 'ok'} size={14} />
-        <Txt variant="caption" tone="textSecondary">{toolVerb(row.name)}</Txt>
-        {target ? <Txt variant="caption" tone="textDim" mono numberOfLines={1} layout={{ flex: 1 }}>{target}</Txt> : <View layout={{ flex: 1 }} />}
-        {state === 'failed' && <Txt variant="caption" tone="error">failed</Txt>}
-      </Tap>
-      {open && <ToolOutput row={row} />}
-    </View>
-  )
-}
-
-/** A run of tool calls: a one-line summary that opens onto each call. Live, only the newest is open. */
-export function ToolBlock({ item, latest }: { item: ToolsItem; latest: boolean }) {
-  const t = useTheme()
-  // A block's open/fold choice, by its first call: it outlives the row being recycled.
-  const key = `tools:${item.tools[0]?.toolCallId || `block-${item.id}`}`
-  const [choice, setChoiceState] = useState<boolean | undefined>(() => rememberedChoice(key))
-  const setChoice = (next: boolean) => {
-    rememberChoice(key, next)
-    setChoiceState(next)
-  }
-  const live = item.endedAt === undefined
-  const open = choice ?? (live && latest)
-  const running = item.tools.some((r) => r.status === 'running')
-  const summary = !live && item.turnMs !== undefined ? workedFor(item.turnMs, item.tools) : summarizeTools(item.tools)
-  return (
-    <View layout={{ gap: t.space.xs }}>
-      <Tap onPress={() => setChoice(!open)} label={summary} expanded={open} layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, minHeight: 32 }}>
-        {live && running ? <Glyph status="run" /> : <View layout={{ width: 16, alignItems: 'center' }}><Icon name={open ? 'chevronDown' : 'chevronRight'} size={14} tone="textDim" /></View>}
-        <Txt variant="meta" tone="textSecondary" numberOfLines={1} layout={{ flex: 1 }}>{summary}</Txt>
-      </Tap>
-      {open && item.tools.map((r) => <ToolRowView key={r.toolCallId} row={r} />)}
+    <View>
+      {item.turnMs !== undefined && <Txt variant="meta" tone="textMuted">{workedFor(item.turnMs, item.tools)}</Txt>}
+      {at !== undefined && <TurnFoot at={at} />}
     </View>
   )
 }
 
 // ── rows ──
-function UserRow({ item }: { item: Extract<Item, { kind: 'user' }> }) {
+function UserRow({ item, queueId, onCancelQueued }: { item: Extract<Item, { kind: 'user' }>; queueId?: string | undefined; onCancelQueued?: ((id: string) => void) | undefined }) {
   const t = useTheme()
   const skin = usePlaySkin()
   if (item.play) return <PlayFromMark play={item.play} text={item.text} skin={skin} />
-  const text = item.command ? item.text.split(/\s/)[0]! : item.text
+  const images = !item.kenSent && !item.command && item.images?.length ? item.images : null
+  const fill = skin ? t.play.tint[skin.tint] : over(t.c.wash, t.c.panel)
+  const ink = skin ? t.play.onTint : t.c.text
+  // Ken's "Send to GG Coder" and a /command show a short label; the full prompt went to GG.
+  const label = item.kenSent ? 'Sent to GG Coder' : item.command ? item.text.split(/\s/)[0]! : null
+  const ringed = item.queued || item.kenSent || item.ken
   return (
-    <View layout={{ alignItems: 'flex-end', gap: t.space.xs, paddingLeft: '15%' }}>
-      {item.images?.length ? <Thumbs images={item.images.map((src) => ({ src }))} align="flex-end" /> : null}
-      {text.trim() !== '' && (
-        <View
-          layout={{ paddingHorizontal: t.space.md + 2, paddingVertical: t.space.sm + 2 }}
-          style={{ background: skin ? t.play.tint[skin.tint] : over(t.c.wash, t.c.glass), cornerRadius: t.radius.bubble, opacity: item.queued ? 0.6 : 1 }}
-        >
-          <RichTextView
-            runs={toTextRuns([{ text, ...(item.command ? { code: true } : {}) }])}
-            fontSize={t.type.read}
-            lineHeightMultiple={t.type.readLeading}
-            color={skin ? t.play.onTint : t.c.text}
-            codeBackground="rgba(0,0,0,0)"
-            monoFont={t.mono}
-          />
+    <View layout={{ alignItems: 'flex-end', gap: t.space.xs, paddingLeft: '15%', paddingTop: t.space.lg }}>
+      {images ? <Thumbs images={images.map((src) => ({ src }))} align="flex-end" /> : null}
+      {item.queued && (
+        <View layout={{ flexDirection: 'row', alignItems: 'center', gap: 2, marginBottom: -t.space.sm, marginRight: -t.space.sm }}>
+          <Txt variant="meta" tone="textDim">queued</Txt>
+          {queueId !== undefined && onCancelQueued && (
+            <Tap onPress={() => onCancelQueued(queueId)} label="Cancel queued message" layout={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name="close" size={14} tone="textDim" />
+            </Tap>
+          )}
         </View>
       )}
-      {item.attachments?.map((a, i) => (
-        <Txt key={i} variant="caption" tone="textDim">{a.name}</Txt>
-      ))}
-      {item.queued && <Txt variant="caption" tone="textDim">Queued until the agent is ready</Txt>}
-    </View>
-  )
-}
-
-/** The live reply re-renders while its newest words cool. */
-function AssistantRow({ item }: { item: Extract<Item, { kind: 'assistant' }> }) {
-  const t = useTheme()
-  const reduced = useReducedMotion()
-  const [now, setNow] = useState(() => Date.now())
-  const spans = item.live && !reduced ? heatSpans(item.marks, item.text.length, now, t.motion.heatMs) : []
-  const warm = spans.length > 0
-  useEffect(() => {
-    if (!warm) return
-    const timer = setInterval(() => setNow(Date.now()), 150)
-    return () => clearInterval(timer)
-  }, [warm, item.text.length])
-  const skin = usePlaySkin()
-  const reply = <Markdown text={item.text} heat={spans} />
-  // In a channel the captain is one speaker of several: its face and name, like a member's.
-  if (skin?.channel) return <PlayAgentRow face={skin.agent} continues={skin.continues.has(item.id)}>{reply}</PlayAgentRow>
-  return reply
-}
-
-function Line({ status, text, tone = 'textDim' }: { status?: Parameters<typeof Glyph>[0]['status']; text: string; tone?: 'textDim' | 'textSecondary' | 'error' | 'text' }) {
-  const t = useTheme()
-  return (
-    <View layout={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'flex-start' }}>
-      <View layout={{ paddingTop: 3 }}>
-        <Glyph status={status ?? 'idle'} />
-      </View>
-      <Txt variant="meta" tone={tone} layout={{ flex: 1 }}>{text}</Txt>
-    </View>
-  )
-}
-
-const HOOK_TEXT: Record<string, string> = {
-  ideal: 'A critter is reviewing the answer before you see it',
-  verification: 'A critter is checking the work before it’s called done',
-  loop_break: 'A critter broke a loop and pointed the agent another way',
-  regrounding: 'A critter reminded the agent what you asked for',
-}
-
-function SubAgents({ agents, aborted }: { agents: SubAgentLine[]; aborted?: boolean }) {
-  const t = useTheme()
-  return (
-    <View layout={{ gap: t.space.xs }}>
-      {agents.map((a) => (
-        <View key={a.toolCallId} layout={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'flex-start' }}>
-          <View layout={{ paddingTop: 3 }}>
-            <Glyph status={a.status === 'running' ? 'run' : a.status === 'error' ? (aborted ? 'stop' : 'bad') : 'ok'} />
-          </View>
-          <View layout={{ flex: 1 }}>
-            <Txt variant="meta" tone="textSecondary">{`${a.agentName ?? 'Helper'} · ${a.toolUseCount} tool${a.toolUseCount === 1 ? '' : 's'}${a.durationMs ? ` · ${Math.round(a.durationMs / 1000)}s` : ''}`}</Txt>
-            {a.status === 'running' && a.activities.length > 0 && (
-              <Txt variant="caption" tone="textDim" numberOfLines={1}>{a.activities[a.activities.length - 1]!}</Txt>
-            )}
-          </View>
+      {(label || item.text.trim() !== '') && (
+        <View
+          layout={{ paddingHorizontal: t.space.md + 2, paddingVertical: t.space.sm + 2, ...(ringed ? { borderWidth: 1 } : {}) }}
+          style={{ background: fill, cornerRadius: t.radius.bubble, opacity: item.queued ? 0.5 : 1, ...(ringed ? { borderColor: t.c.border } : {}) }}
+        >
+          {label ? (
+            <Txt variant="read" color={ink} fontWeight="semibold">{label}</Txt>
+          ) : (
+            <RichTextView runs={toTextRuns([{ text: item.text }])} fontSize={t.type.read} lineHeightMultiple={1.55} color={ink} codeBackground="rgba(0,0,0,0)" monoFont={t.mono} />
+          )}
         </View>
-      ))}
+      )}
+      {item.attachments?.length ? (
+        <View layout={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.xs, justifyContent: 'flex-end' }}>
+          {item.attachments.map((a, i) => (
+            <AccessibleView key={i} isElement label={`Attached ${a.name}`} layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs, height: 26, paddingHorizontal: t.space.sm, borderWidth: 1 }} style={{ cornerRadius: t.radius.pill, borderColor: t.c.border }}>
+              <Icon name={a.kind === 'video' ? 'play' : 'file'} size={14} tone="textDim" />
+              <Txt variant="meta" tone="text" numberOfLines={1}>{a.name}</Txt>
+            </AccessibleView>
+          ))}
+        </View>
+      ) : null}
     </View>
   )
 }
 
+/** A reply, shown whole: the chat withholds it while it is being written (store/turn.ts withheldReplies). */
+function AssistantRow({ item, turn }: { item: Extract<Item, { kind: 'assistant' }>; turn?: TurnEnd }) {
+  // Still marked live here means the run was cut off: its unfinished end is made safe to show.
+  const text = item.live === true ? displayStreamingMarkdown(item.text) : item.text
+  const skin = usePlaySkin()
+  // `[DONE:n]` markers read as "Step n completed" rows between the reply's text.
+  const reply = hasDoneMarker(text) ? (
+    <View>
+      {segmentDoneMarkers(text).map((seg, i) => (seg.kind === 'done' ? <StepDone key={i} n={seg.stepNum} /> : <Markdown key={i} text={seg.text} />))}
+    </View>
+  ) : (
+    <Markdown text={text} />
+  )
+  const foot = turn && (turn.worked !== undefined || turn.at !== undefined) ? <TurnFoot worked={turn.worked} at={turn.at} /> : null
+  // In Play an agent speaks in plain bubbles, like a DM. No face beside them: its face shows only while it works.
+  if (skin)
+    return (
+      <View layout={{ gap: 2 }}>
+        <ReplyBubble wide={WIDE_REPLY.test(text)}>{reply}</ReplyBubble>
+        {foot && <View layout={{ paddingLeft: BUBBLE_PAD_X }}>{foot}</View>}
+      </View>
+    )
+  // One shape with or without the foot: a turn ending mustn't remount the reply.
+  return (
+    <View>
+      {reply}
+      {foot}
+    </View>
+  )
+}
+
+/** Output lines a folded shell card shows (desktop SHELL_PREVIEW_LINES): the newest ones. */
+const SHELL_PREVIEW_LINES = 12
+const STDERR = /[\uE000\uE001]/g
+
+/** A `!` command you ran (desktop ShellRun): "$ cmd" head, its output folded to the last lines, then how it ended. */
 function ShellRow({ item }: { item: Extract<Item, { kind: 'shell' }> }) {
   const t = useTheme()
-  const status = item.status === 'running' ? 'run' : item.status === 'failed' || (item.exitCode ?? 0) !== 0 ? 'bad' : item.cancelled ? 'stop' : 'ok'
-  const tail = item.output.split('\n').slice(-40).join('\n').trimEnd()
+  const [all, setAll] = useRememberedToggle(`shell:${item.runId}`, false)
+  const [copied, setCopied] = useState(false)
+  const [now, setNow] = useState(() => Date.now())
+  const running = item.status === 'running'
+  useEffect(() => {
+    if (!running) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [running])
+  // Error output comes wrapped in private-use marks (the sidecar's shell-runs.ts); the phone shows it plain.
+  const text = item.output.replace(STDERR, '').replace(/\n$/, '')
+  const lines = text ? text.split('\n') : []
+  const folded = lines.length > SHELL_PREVIEW_LINES && !all
+  const shown = folded ? lines.slice(-SHELL_PREVIEW_LINES).join('\n') : text
+  const exit =
+    item.status === 'failed' || item.error
+      ? { text: `Couldn't run: ${item.error ?? 'unknown error'}`, tone: 'bright' as const }
+      : item.cancelled
+        ? { text: 'Stopped', tone: 'textMuted' as const }
+        : item.exitCode === 0
+          ? { text: 'exit 0', tone: 'textSecondary' as const }
+          : { text: `exit ${item.exitCode ?? '?'}`, tone: 'bright' as const }
+  const copy = () => {
+    clipboard.set(text)
+    haptic('light')
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1500)
+  }
   return (
-    <View layout={{ gap: t.space.xs }}>
-      <View layout={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center' }}>
-        <Glyph status={status} />
-        <Txt variant="meta" tone="text" mono numberOfLines={2} layout={{ flex: 1 }}>{`! ${item.command}`}</Txt>
-        {item.exitCode !== undefined && item.exitCode !== null && <Txt variant="caption" tone="textDim">{`exit ${item.exitCode}`}</Txt>}
+    <AccessibleView label={`Command: ${item.command}`} layout={{ borderWidth: 1, overflow: 'hidden' }} style={{ background: t.c.washSoft, cornerRadius: t.radius.control, borderColor: t.c.hairline }}>
+      <View layout={{ paddingHorizontal: t.space.md, paddingVertical: t.space.sm }}>
+        <RichTextView
+          runs={monoRuns([{ text: '$ ', color: t.c.textDim }, { text: item.command, color: t.c.text }])}
+          fontSize={t.type.body}
+          lineHeightMultiple={1.35}
+          monoFont={t.mono}
+          codeBackground="rgba(0,0,0,0)"
+        />
       </View>
-      {(tail || item.error) && (
-        <ScrollView showsHorizontalScrollIndicator={false} layout={{ flex: 0 }} style={{ background: over(t.c.codeBg, t.c.glass), cornerRadius: t.radius.control }}>
-          <ScrollViewContent layout={{ flexDirection: 'row', padding: t.space.md }}>
-            <RichTextView runs={monoRuns([{ text: tail || item.error || '', color: item.error ? t.c.error : t.c.textSecondary }])} fontSize={t.type.caption + 1} lineHeightMultiple={1.35} monoFont={t.mono} codeBackground="rgba(0,0,0,0)" />
-          </ScrollViewContent>
-        </ScrollView>
+      {(shown || running) && <View layout={{ height: 1 }} style={{ background: t.c.hairline }} />}
+      {(shown || running) && (
+        <View layout={{ paddingHorizontal: t.space.md, paddingVertical: 10 }}>
+          {shown ? (
+            <RichTextView runs={monoRuns([{ text: shown, color: t.c.textSecondary }])} fontSize={t.type.code} lineHeightMultiple={1.5} monoFont={t.mono} codeBackground="rgba(0,0,0,0)" />
+          ) : (
+            <Txt variant="meta" tone="textMuted">Waiting for output…</Txt>
+          )}
+        </View>
       )}
+      {lines.length > SHELL_PREVIEW_LINES && (
+        <Tap onPress={() => setAll(!all)} label={all ? 'Show less' : `Show all ${lines.length} lines`} expanded={all} layout={{ paddingHorizontal: t.space.md, minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}>
+          <Txt variant="meta" tone="textSecondary">{all ? 'Show less' : `Show all ${lines.length.toLocaleString()} lines`}</Txt>
+        </Tap>
+      )}
+      <View layout={{ height: 1 }} style={{ background: t.c.hairline }} />
+      <View layout={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: t.space.md, paddingLeft: t.space.md, paddingRight: t.space.xs, minHeight: 44 }}>
+        {running ? (
+          <>
+            <Txt variant="meta" tone="textMuted" fontWeight="semibold">Running</Txt>
+            <Txt variant="meta" tone="textMuted">{elapsed(item.startedAt !== undefined ? now - item.startedAt : 0)}</Txt>
+          </>
+        ) : (
+          <Txt variant="meta" tone={exit.tone} fontWeight="semibold">{exit.text}</Txt>
+        )}
+        {!running && item.durationMs !== undefined && item.status !== 'failed' && (
+          <Txt variant="meta" tone="textMuted">{item.durationMs < 10_000 ? `${(item.durationMs / 1000).toFixed(1)}s` : elapsed(item.durationMs)}</Txt>
+        )}
+        <View layout={{ flex: 1 }} />
+        {!running && text ? (
+          <Tap onPress={copy} label={copied ? 'Copied' : 'Copy output'} layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs, minHeight: 44, minWidth: 44, paddingHorizontal: t.space.sm, justifyContent: 'center' }}>
+            <Icon name={copied ? 'check' : 'copy'} size={14} tone="textSecondary" />
+            <Txt variant="meta" tone="textSecondary">{copied ? 'Copied' : 'Copy'}</Txt>
+          </Tap>
+        ) : null}
+      </View>
+    </AccessibleView>
+  )
+}
+
+/** A `[DONE:n]` marker as its row: "✓ Step 2 completed" (desktop plan-step-done). */
+function StepDone({ n }: { n: number }) {
+  const t = useTheme()
+  return (
+    <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingVertical: t.space.xs }}>
+      <Icon name="tick" size={16} tone="textSecondary" />
+      <Txt variant="body" tone="textSecondary" lineHeight={Math.round(13 * 1.6)}>{`Step ${n} completed`}</Txt>
     </View>
   )
+}
+
+/** Ken's byline: his critter and name above his words (desktop KenByline). */
+function KenByline() {
+  const t = useTheme()
+  const look = dotLookFor(KEN_CRITTER)
+  return (
+    <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
+      <DotFace critter={look} size={18} />
+      <Txt variant="body" tone="bright" fontWeight="medium">Ken</Txt>
+    </View>
+  )
+}
+
+/** A chat error (desktop ChatErrorNotice): the headline in its tone, what to do, and the report behind Details. */
+function ErrorRow({ item, active }: { item: Extract<Item, { kind: 'error' }>; active: boolean }) {
+  const t = useTheme()
+  const [open, setOpen] = useRememberedToggle(contentKey('error', JSON.stringify(item)), false)
+  const tone = chatErrorTone(item, active)
+  const copy = chatErrorCopy(item, active)
+  const detail = [item.message, item.text].filter(Boolean).join('\n\n')
+  return (
+    <View layout={{ paddingTop: 6, paddingBottom: t.space.md }}>
+      <View layout={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 10 }}>
+        <Txt variant="read" tone={tone === 'history' ? 'textSecondary' : tone} fontWeight={tone === 'history' ? 'medium' : 'semibold'} layout={{ flexShrink: 1 }}>{copy.headline}</Txt>
+        {detail ? (
+          <Tap onPress={() => setOpen(!open)} label={open ? 'Hide error details' : 'Show error details'} expanded={open} layout={{ minHeight: 44, minWidth: 44, justifyContent: 'center', paddingHorizontal: t.space.xs }}>
+            <Txt variant="meta" tone="textSecondary">Details</Txt>
+          </Tap>
+        ) : null}
+      </View>
+      <Txt variant="body" tone="textMuted">{copy.guidance}</Txt>
+      {open && detail ? (
+        <View layout={{ marginTop: t.space.sm, padding: t.space.md }} style={{ background: t.c.washSoft, cornerRadius: t.radius.inline }}>
+          <RichTextView runs={monoRuns([{ text: detail, color: t.c.textSecondary }])} fontSize={t.type.caption} lineHeightMultiple={1.5} monoFont={t.mono} codeBackground="rgba(0,0,0,0)" selectable />
+        </View>
+      ) : null}
+    </View>
+  )
+}
+
+/** Facts about the rest of the transcript a row needs (desktop TranscriptRow props). */
+export interface RowExtra {
+  /** This is the latest error, not retired by a newer message of yours. */
+  errorActive?: boolean
+  /** What you did with this plan, once decided. */
+  planOutcome?: PlanDecision
+  /** The queue entry behind a queued bubble: its × cancels it. */
+  queueId?: string
 }
 
 /** One transcript row. Question cards and PR cards render through `slots` (they act). */
-export const ItemRow = memo(function ItemRow({ item, slots }: { item: Item; slots: { ask: (item: Extract<Item, { kind: 'ask' }>) => React.ReactNode; pr: (item: Extract<Item, { kind: 'pr_card' }>) => React.ReactNode } }) {
+export const ItemRow = memo(function ItemRow({ item, turn, extra, slots }: { item: Item; turn?: TurnEnd; extra?: RowExtra; slots: { ask: (item: Extract<Item, { kind: 'ask' }>) => React.ReactNode; pr: (item: Extract<Item, { kind: 'pr_card' }>) => React.ReactNode; cancelQueued?: (id: string) => void } }) {
   const t = useTheme()
   switch (item.kind) {
     case 'user':
-      return <UserRow item={item} />
+      return <UserRow item={item} queueId={extra?.queueId} onCancelQueued={slots.cancelQueued} />
     case 'assistant':
-      return <AssistantRow item={item} />
+      return <AssistantRow item={item} {...(turn ? { turn } : {})} />
     case 'ken':
       return (
-        <View layout={{ gap: t.space.xs }}>
-          <Txt variant="caption" tone="textDim">Ken</Txt>
+        <View layout={{ gap: t.space.sm }}>
+          <KenByline />
           <Markdown text={item.text} />
         </View>
       )
     case 'info':
-      return <Line text={item.text} />
+      return <Txt variant="meta" tone="textDim">{item.text}</Txt>
     case 'tools':
-      return <ToolBlock item={item} latest={false} />
+      return <ToolsTurnEnd item={item} {...(turn?.at !== undefined ? { at: turn.at } : {})} />
     case 'error':
-      return (
-        <View layout={{ gap: 2 }}>
-          <Line status="bad" text={item.headline ?? item.text ?? 'Something went wrong.'} tone="error" />
-          {item.message && <Txt variant="caption" tone="textDim" layout={{ paddingLeft: 24 }}>{item.message}</Txt>}
-          {item.guidance && <Txt variant="meta" tone="textSecondary" layout={{ paddingLeft: 24 }}>{item.guidance}</Txt>}
-        </View>
-      )
+      return <ErrorRow item={item} active={extra?.errorActive ?? false} />
     case 'security':
-      return <Line status="stop" text={`A safety guard stopped this: ${item.rule}${item.target ? ` on ${item.target}` : ''}`} tone="textSecondary" />
-    case 'hook':
-      return <Line status="run" text={HOOK_TEXT[item.hook] ?? 'A critter stepped in'} />
+      return <CritterLine critter={pickCritter(undefined, `security:${item.id}`, new Set())} tone="failed" text={describeSecurityBlock(item.rule, item.target, item.count)} />
+    case 'hook': {
+      const key = `hook-${item.id}`
+      return <CritterLine critter={pickCritter(undefined, key, new Set())} tone="working" text={describeHook(item.hook, key, item.verificationReason)} />
+    }
     case 'images':
       return <Thumbs images={item.images} />
     case 'videos':
@@ -371,16 +408,23 @@ export const ItemRow = memo(function ItemRow({ item, slots }: { item: Item; slot
     case 'proof':
       return <ProofCard proof={item.proof} />
     case 'generating_image':
-      return <Line status="run" text={`Generating an image: ${item.prompt}`} />
-    case 'plan':
       return (
-        <View layout={{ gap: t.space.xs, paddingVertical: t.space.xs }}>
-          <Txt variant="meta" tone="bright" fontWeight="semibold">Plan mode</Txt>
-          {item.reason ? <Txt variant="meta" tone="textDim">{item.reason}</Txt> : null}
+        <View layout={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+          <Glyph status="run" size={12} />
+          <Txt variant="meta" tone="textMuted" numberOfLines={2} layout={{ flex: 1 }}>{`Generating an image: ${item.prompt}`}</Txt>
         </View>
       )
-    case 'plan_decision':
-      return <Line status={item.decision === 'rejected' ? 'stop' : 'ok'} text={item.decision === 'accepted' ? 'You accepted the plan.' : item.decision === 'revise' ? 'You asked for changes to the plan.' : 'You rejected the plan.'} tone="textSecondary" />
+    case 'plan':
+      return (
+        <View layout={{ gap: t.space.sm, paddingVertical: t.space.xs }}>
+          <Txt variant="title" tone="bright" mono>{extra?.planOutcome ? PLAN_OUTCOME_WORD[extra.planOutcome] : 'PLAN MODE'}</Txt>
+          {item.reason ? <Txt variant="body" tone="textSecondary" lineHeight={21}>{item.reason}</Txt> : null}
+        </View>
+      )
+    case 'plan_decision': {
+      const decision = item.decision === 'revise' ? 'feedback' : item.decision
+      return <CritterLine critter={pickCritter(undefined, `plan:${item.id}`, new Set())} tone={decision === 'rejected' ? 'stopped' : 'working'} text={describePlanDecision(decision, String(item.id))} />
+    }
     case 'ask':
       return <>{slots.ask(item)}</>
     case 'shell':
@@ -388,55 +432,91 @@ export const ItemRow = memo(function ItemRow({ item, slots }: { item: Item; slot
     case 'pr_card':
       return <>{slots.pr(item)}</>
     case 'task':
-      return <Txt variant="meta" tone="bright" fontWeight="semibold">{item.title}</Txt>
-    case 'subagent_group':
-      return <SubAgents agents={item.agents} {...(item.aborted ? { aborted: true } : {})} />
-    case 'compaction':
       return (
-        <Line
-          status={item.status === 'running' ? 'run' : 'ok'}
-          text={item.status === 'running' ? 'A critter is munching on old messages…' : `A critter ate ${item.originalCount ?? 'old'} messages and spat out ${item.newCount ?? 'a summary'}`}
+        <RichTextView
+          runs={toTextRuns([{ text: 'Task: ', color: t.c.textMuted }, { text: item.title, bold: true, color: t.c.text }])}
+          fontSize={t.type.body}
+          lineHeightMultiple={t.type.readLeading}
+          color={t.c.text}
         />
       )
-    case 'autopilot': {
-      const words =
-        item.phase === 'done'
-          ? 'Ken checked the work: all clear.'
-          : item.phase === 'human'
-            ? `Ken needs you${item.reason ? `: ${item.reason}` : '.'}`
-            : item.phase === 'capped'
-              ? 'Ken stopped after the most review rounds.'
-              : item.phase === 'plan_approved'
-                ? 'Ken approved the plan.'
-                : 'Ken asked GG Coder for another pass.'
+    case 'subagent_group': {
+      if (item.agents.length === 0) return null
+      const summary = summarizeCritters(item.agents, item.aborted ?? false)
+      return <CritterLine critter={subAgentCritter(item.agents)} tone={summary.tone} text={summary.text} />
+    }
+    case 'compaction': {
+      const key = `compaction-${item.id}`
+      return <CritterLine critter={pickCritter(undefined, key, new Set())} tone={item.status === 'running' ? 'working' : 'done'} text={describeCompaction(item.status, key, item.originalCount, item.newCount)} />
+    }
+    case 'autopilot':
       return (
-        <View layout={{ gap: t.space.xs }}>
-          <Txt variant="caption" tone="textDim">Ken</Txt>
-          <Txt variant="read" tone={item.phase === 'human' ? 'heat' : 'text'}>{words}</Txt>
-          {item.body ? <Txt variant="meta" tone="textDim" numberOfLines={4}>{item.body}</Txt> : null}
+        <View layout={{ gap: t.space.sm }}>
+          <KenByline />
+          <Markdown text={autopilotCopy(item.phase, item.id, item.reason, item.body)} />
         </View>
       )
-    }
   }
 })
 
-/** "Today 14:02": shown when a conversation picks up after a pause (desktop TimeMarker). */
-export function timeLabel(at: number, now = Date.now()): string {
-  const d = new Date(at)
-  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-  const today = new Date(now)
-  const sameDay = d.toDateString() === today.toDateString()
-  const yesterday = new Date(now - 86_400_000).toDateString() === d.toDateString()
-  if (sameDay) return `Today ${hm}`
-  if (yesterday) return `Yesterday ${hm}`
-  const month = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]
-  return `${d.getDate()} ${month} ${hm}`
+/** How a turn closes, under its final row: "Worked for 12s · …", then its time. */
+export interface TurnEnd {
+  worked?: string | undefined
+  at?: number | undefined
 }
 
-export function TimeMarker({ at }: { at: number }) {
+/** The turn's "Worked for …" and its time ("9:41 AM"); the desktop shows the time on hover, the phone always. */
+/**
+ * The turn's lane (desktop --turn-lane): the working line's slot under the chat and a finished turn's
+ * time are the same height, so one can take the other's place without moving the chat.
+ */
+export const TURN_LANE = 28
+
+function TurnFoot({ worked, at }: TurnEnd) {
+  const t = useTheme()
   return (
-    <View layout={{ alignItems: 'center', paddingVertical: 4 }}>
-      <Txt variant="caption" tone="textDim">{timeLabel(at)}</Txt>
+    <View>
+      {worked !== undefined && <Txt variant="meta" tone="textMuted" layout={{ paddingTop: t.space.sm }}>{worked}</Txt>}
+      {at !== undefined && (
+        <View layout={{ height: TURN_LANE, justifyContent: 'center' }}>
+          <Txt variant="caption" tone="textMuted" fontWeight="medium">{whenLabel(at, Date.now())}</Txt>
+        </View>
+      )}
     </View>
+  )
+}
+
+/** Cascadia's advance, in em, at GGText's code size (runs draw at 0.92 of the font size). */
+const ADVANCE = (1200 / 2048) * 0.92
+
+/** A quiet marker above your message after a pause: the words centred on a thin rule (desktop TimeMarker, settled). */
+export function TimeMarker({ label }: { label: TimeLabel }) {
+  const t = useTheme()
+  const host = useRef<ViewRef>(null)
+  const [room, setRoom] = useState(0)
+  useEffect(() => {
+    const id = setTimeout(() => setRoom(host.current?.getFrame().width ?? 0), 0)
+    return () => clearTimeout(id)
+  }, [])
+  const size = t.type.meta
+  const art = room > 0 ? markerArt(room / (size * ADVANCE), label) : null
+  return (
+    <AccessibleView isElement label={label.long} layout={{ paddingVertical: t.space.xs, paddingHorizontal: t.space.gutter }}>
+      <View ref={host} layout={{ minHeight: Math.round(size * 1.45) }}>
+        {art && (
+          <RichTextView
+            runs={monoRuns([
+              { text: art.left, color: t.c.textDim },
+              { text: art.text, color: t.c.textMuted },
+              { text: art.right, color: t.c.textDim },
+            ])}
+            fontSize={size}
+            lineHeightMultiple={1.45}
+            monoFont={t.mono}
+            codeBackground="rgba(0,0,0,0)"
+          />
+        )}
+      </View>
+    </AccessibleView>
   )
 }

@@ -1,60 +1,28 @@
 import { createContext, memo, useContext, useMemo, useState } from 'react'
-import { ScrollView, ScrollViewContent, View } from 'nitro-ui-renderer'
+import { processColor, ScrollView, ScrollViewContent, View } from 'nitro-ui-renderer'
 import { Linking } from 'nitro-ui-core'
-import { AccessibleView, RichTextView } from 'app-ggtext'
+import { AccessibleView, RichTextView, type TextRun } from 'app-ggtext'
 import { DRAWN_CHART_TYPES, isChartFence, parseChart } from '../../markdown/chart/chat-chart'
-import { CODE_MOUNT_LINES, codeLines, visibleBlockCount } from '../../markdown/collapse'
-import { heatRuns, type HeatSpan } from '../../markdown/heat'
+import { visibleBlockCount } from '../../markdown/collapse'
 import { layoutMermaid } from '../../markdown/mermaid'
-import { parseBlocks, runsText, type Block, type Run } from '../../markdown/parse'
+import { parseBlocks, parseInline, runsText, type Block, type Run } from '../../markdown/parse'
+import { gapBefore, isStep, proseRuns, READ_LEADING, segmentBlocks, type ProseRun } from '../../markdown/prose'
+import { cellMark, tableLayout } from '../../markdown/table'
 import { texToText } from '../../markdown/tex'
-import { clipboard, haptic } from '../../platform'
 import { useTheme } from '../../theme'
-import { over } from '../../theme/tokens'
-import { Button, IconButton } from '../../ui/Button'
-import { Icon } from '../../ui/Icon'
-import { monoRuns, toTextRuns } from '../../ui/runs'
+import { mix, over } from '../../theme/tokens'
+import { Button } from '../../ui/Button'
+import { toTextRuns } from '../../ui/runs'
 import { contentKey, useRememberedToggle } from '../../ui/remembered'
 import { Txt } from '../../ui/Txt'
+import { QuietLink } from '../../ui/QuietLink'
 import { Preview, type PreviewBody } from './Preview'
 import { ReplyImage } from './ReplyImage'
+import { ChatCard } from './ChatCard'
+import { CodeBlock } from './CodeBlock'
 
 const openLink = (url: string) => {
   if (/^https?:\/\//i.test(url)) void Linking.openURL(url).catch(() => {})
-}
-
-function CodeBlock({ block }: { block: Extract<Block, { type: 'code' }> }) {
-  const t = useTheme()
-  // A dump past CODE_MOUNT_LINES shows its head until asked (desktop CodeBlock); the choice outlives a recycled row.
-  const lines = useMemo(() => codeLines(block.text), [block.text])
-  const [showAll, setShowAll] = useRememberedToggle(lines.length > CODE_MOUNT_LINES ? contentKey('code', block.text) : null, false)
-  const cut = !showAll && lines.length > CODE_MOUNT_LINES
-  const shown = cut ? lines.slice(0, CODE_MOUNT_LINES).join('\n') : block.text
-  const copy = () => {
-    clipboard.set(block.text)
-    haptic('success')
-  }
-  return (
-    <View layout={{ marginVertical: t.space.xs }} style={{ background: over(t.c.codeBg, t.c.glass), cornerRadius: t.radius.control }}>
-      <View layout={{ flexDirection: 'row', alignItems: 'center', paddingLeft: t.space.md, height: 36 }}>
-        <Txt variant="caption" tone="textDim" mono numberOfLines={1} layout={{ flex: 1 }}>{block.filename ?? (block.lang || 'code')}</Txt>
-        <IconButton icon="copy" label="Copy code" tone="textDim" onPress={copy} />
-      </View>
-      <ScrollView showsHorizontalScrollIndicator={false} layout={{ flex: 0 }}>
-        <ScrollViewContent layout={{ flexDirection: 'row', paddingHorizontal: t.space.md, paddingBottom: t.space.md }}>
-          <RichTextView
-            runs={monoRuns([{ text: shown || ' ', color: t.c.text }])}
-            fontSize={t.type.meta + 1}
-            lineHeightMultiple={1.4}
-            monoFont={t.mono}
-            codeBackground="rgba(0,0,0,0)"
-            color={t.c.text}
-          />
-        </ScrollViewContent>
-      </ScrollView>
-      {cut && <Button label={`Show all ${lines.length} lines`} kind="text" onPress={() => setShowAll(true)} layout={{ alignSelf: 'flex-start', marginLeft: t.space.xs, marginBottom: t.space.xs }} />}
-    </View>
-  )
 }
 
 /** What a closed fence draws as, or null for a plain code block. Open fences stay code while they stream. */
@@ -83,7 +51,6 @@ export const PromptSendContext = createContext<((text: string) => Promise<boolea
  * fence has closed, Send to GG Coder. Once sent it stays Sent, even when the row comes back.
  */
 function PromptCard({ body, ready }: { body: string; ready: boolean }) {
-  const t = useTheme()
   const onSend = useContext(PromptSendContext)
   const text = body.replace(/\n$/, '')
   const [sent, setSent] = useRememberedToggle(contentKey('prompt-sent', text), false)
@@ -100,27 +67,23 @@ function PromptCard({ body, ready }: { body: string; ready: boolean }) {
     })
   }
   return (
-    <AccessibleView label="Prompt for GG Coder">
-      <View layout={{ padding: t.space.md, gap: t.space.sm, marginVertical: t.space.xs }} style={{ background: t.c.panel, cornerRadius: t.radius.panel }}>
-        <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
-          <Icon name="send" size={16} tone="textSecondary" />
-          <Txt variant="caption" tone="textSecondary" fontWeight="semibold">Prompt for GG Coder</Txt>
-        </View>
-        <Txt variant="read" tone="text">{text}</Txt>
-        {ready &&
-          (sent ? (
-            <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs }}>
-              <Icon name="check" size={14} tone="textSecondary" />
-              <Txt variant="caption" tone="text" fontWeight="semibold">Sent to GG Coder</Txt>
-            </View>
-          ) : (
-            <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, flexWrap: 'wrap' }}>
-              <Txt variant="caption" tone={failed ? 'error' : 'textDim'} layout={{ flex: 1 }}>{failed ? "Couldn't send it. Try again." : "Ken's suggestion"}</Txt>
-              <Button label="Send to GG Coder" kind="primary" onPress={send} disabled={!onSend} haptic="medium" />
-            </View>
-          ))}
-      </View>
-    </AccessibleView>
+    <ChatCard
+      label="Prompt for GG Coder"
+      head={{ icon: 'send', ref: 'Prompt for GG Coder' }}
+      foot={
+        !ready
+          ? undefined
+          : sent
+            ? { state: 'Sent to GG Coder', icon: 'check' }
+            : {
+                state: failed ? "Couldn't send it" : "Ken's suggestion",
+                ...(failed ? { detail: 'try again', tone: 'error' as const } : {}),
+                actions: <Button label="Send to GG Coder" kind="primary" size="sm" onPress={send} disabled={!onSend} haptic="medium" />,
+              }
+      }
+    >
+      <Txt variant="body" tone="text" lineHeight={22}>{text}</Txt>
+    </ChatCard>
   )
 }
 
@@ -129,18 +92,19 @@ function Fence({ block }: { block: Extract<Block, { type: 'code' }> }) {
   if (block.lang.toLowerCase() === 'prompt') return <PromptCard body={block.text} ready={!block.open} />
   // A finished ```math block is a formula; while it streams, it's code.
   if (block.lang.toLowerCase() === 'math' && !block.open) return <MathBlock tex={block.text} />
-  return body ? <Preview lang={block.lang} source={block.text} body={body} /> : <CodeBlock block={block} />
+  return body ? <Preview lang={block.lang} source={block.text} body={body} /> : <CodeBlock lang={block.lang} text={block.text} filename={block.filename} />
 }
 
 /** Display math on its own line (desktop MathFormula block): centred; TeX the phone can't read shows as code. */
 function MathBlock({ tex, text }: { tex: string; text?: string | null }) {
   const t = useTheme()
   const shown = useMemo(() => (text !== undefined ? text : texToText(tex)), [tex, text])
-  if (shown === null) return <CodeBlock block={{ type: 'code', lang: 'latex', text: tex, open: false }} />
+  if (shown === null) return <CodeBlock lang="latex" text={tex} />
   return (
     <AccessibleView isElement label={shown.replace(/\n/g, ', ')}>
-      <ScrollView showsHorizontalScrollIndicator={false} layout={{ flex: 0, marginVertical: t.space.xs }}>
-        <ScrollViewContent layout={{ flexGrow: 1, justifyContent: 'center', flexDirection: 'row' }}>
+      <ScrollView showsHorizontalScrollIndicator={false} layout={{ flex: 0, flexDirection: 'row', marginVertical: t.space.xs }}>
+        {/* Sans at the read size runs under 0.62em a character; the content needs a width to scroll. */}
+        <ScrollViewContent layout={{ width: Math.ceil(Math.max(...shown.split('\n').map((l) => Array.from(l).length)) * t.type.read * 0.62), flexGrow: 1, justifyContent: 'center', flexDirection: 'row' }}>
           <View layout={{ gap: 2 }}>
             {shown.split('\n').map((line, i) => (
               <Txt key={i} variant="read" tone="text">{line}</Txt>
@@ -152,36 +116,142 @@ function MathBlock({ tex, text }: { tex: string; text?: string | null }) {
   )
 }
 
+/** A table cell's sans at the body size: about this many points a character, for column widths. */
+const TABLE_CHAR = 7.5
+
+/**
+ * A reply's table as a grid (desktop .md-table): columns as wide as their longest cell (64–240pt,
+ * wrapping between words), hairlines between rows, a dim header; it scrolls sideways when wide.
+ * A comparison colours ✓ in the success ink and — muted, and centres its option columns.
+ */
 function Table({ rows }: { rows: string[][] }) {
   const t = useTheme()
-  const widths = rows[0]?.map((_, c) => Math.min(28, Math.max(...rows.map((r) => (r[c] ?? '').length)))) ?? []
-  const line = (r: string[]) => r.map((cell, c) => cell.slice(0, widths[c]).padEnd(widths[c] ?? 0)).join('  ')
-  const text = [line(rows[0] ?? []), widths.map((w) => '─'.repeat(w)).join('  '), ...rows.slice(1).map(line)].join('\n')
+  const { widths, comparison } = useMemo(() => tableLayout(rows, TABLE_CHAR), [rows])
+  const code = over(t.c.washStrong, t.c.panel)
+  const cell = (raw: string, r: number, c: number) => {
+    const centred = comparison && c > 0
+    const mark = comparison && r > 0 ? cellMark(raw.trim()) : null
+    const runs = parseInline(raw)
+    // Most cells are plain words: a label draws them for a fraction of what a text view costs, and a table has many.
+    const plain = runs.every((run) => !run.bold && !run.italic && !run.code && !run.strike && !run.link)
+    return (
+      <View key={c} layout={{ width: widths[c], paddingHorizontal: 10, paddingVertical: t.space.sm, ...(centred ? { alignItems: 'center' } : {}) }}>
+        {mark ? (
+          <AccessibleView isElement label={mark === 'yes' ? 'yes' : 'no'}>
+            <Txt variant="body" color={mark === 'yes' ? t.c.success : t.c.textMuted}>{raw.trim()}</Txt>
+          </AccessibleView>
+        ) : plain ? (
+          <Txt variant="body" color={r === 0 ? t.c.textDim : t.c.textSecondary} lineHeight={Math.round(t.type.body * 1.45)}>{runsText(runs)}</Txt>
+        ) : (
+          <RichTextView
+            runs={toTextRuns(r === 0 ? runs.map((run) => ({ ...run, color: t.c.textDim })) : runs)}
+            fontSize={t.type.body}
+            lineHeightMultiple={1.45}
+            color={r === 0 ? t.c.textDim : t.c.textSecondary}
+            linkColor={t.c.text}
+            codeBackground={code}
+            monoFont={t.mono}
+            onLinkPress={openLink}
+          />
+        )}
+      </View>
+    )
+  }
   return (
-    <ScrollView showsHorizontalScrollIndicator={false} layout={{ flex: 0, marginVertical: t.space.xs }}>
-      <ScrollViewContent layout={{ flexDirection: 'row' }}>
-        <RichTextView runs={monoRuns([{ text, color: t.c.textSecondary }])} fontSize={t.type.meta + 1} lineHeightMultiple={1.4} monoFont={t.mono} codeBackground="rgba(0,0,0,0)" />
-      </ScrollViewContent>
-    </ScrollView>
+    <AccessibleView label={comparison ? 'Comparison table' : 'Table'}>
+      <ScrollView showsHorizontalScrollIndicator={false} layout={{ flex: 0, flexDirection: 'row' }}>
+        {/* The layout engine never widens scroll content to fit, so it gets the columns' width. */}
+        <ScrollViewContent layout={{ width: widths.reduce((a, b) => a + b, 0) }}>
+          {rows.map((row, r) => (
+            <View key={r}>
+              <View layout={{ flexDirection: 'row' }}>{widths.map((_, c) => cell(row[c] ?? '', r, c))}</View>
+              <View layout={{ height: 1 }} style={{ background: r === 0 ? t.c.border : t.c.hairline }} />
+            </View>
+          ))}
+        </ScrollViewContent>
+      </ScrollView>
+    </AccessibleView>
   )
 }
 
-function Paragraph({ runs, scale = 1, tone, heat }: { runs: Run[]; scale?: number; tone?: string; heat?: HeatSpan[] }) {
+interface ParagraphProps {
+  runs: Run[]
+  scale?: number
+  tone?: string
+  /** Added words wipe in and cool from heat (a streaming reply). */
+  ink?: boolean
+  leading?: number
+}
+
+const sameRun = (a: Run, b: Run) => a.text === b.text && a.bold === b.bold && a.italic === b.italic && a.code === b.code && a.strike === b.strike && a.link === b.link
+// A streaming reply re-parses every commit: a block whose text didn't change keeps its native text as it is.
+const sameParagraph = (a: ParagraphProps, b: ParagraphProps) =>
+  a.scale === b.scale && a.tone === b.tone && a.ink === b.ink && a.leading === b.leading && a.runs.length === b.runs.length && a.runs.every((r, i) => sameRun(r, b.runs[i]!))
+
+const Paragraph = memo(function Paragraph({ runs, scale = 1, tone, ink = false, leading = READ_LEADING }: ParagraphProps) {
   const t = useTheme()
-  const colored = heat?.length ? heatRuns(runs, heat, t.c.heat, tone ?? t.c.text) : runs
+  // Italics read a step quieter (desktop .markdown em).
+  const quiet: (Run & { color?: string })[] = runs.some((r) => r.italic) ? runs.map((r) => (r.italic ? { ...r, color: t.c.textSecondary } : r)) : runs
   return (
     <RichTextView
-      runs={toTextRuns(colored, scale)}
+      runs={toTextRuns(quiet, scale)}
+      ink={ink}
+      heatColor={t.c.heat}
       fontSize={t.type.read}
-      lineHeightMultiple={t.type.readLeading}
+      lineHeightMultiple={leading}
       color={tone ?? t.c.text}
-      linkColor={t.c.bright}
-      codeBackground={over(t.c.codeBg, t.c.glass)}
+      linkColor={t.c.text}
+      codeBackground={over(t.c.washStrong, t.c.panel)}
       monoFont={t.mono}
       onLinkPress={openLink}
     />
   )
-}
+}, sameParagraph)
+
+const sameProseRun = (a: ProseRun, b: ProseRun) =>
+  sameRun(a, b) && a.marker === b.marker && a.scale === b.scale && a.leading === b.leading && a.gapBefore === b.gapBefore && a.indent === b.indent && a.firstIndent === b.firstIndent && a.heading === b.heading
+
+/**
+ * A run of paragraphs, headings and bullets as one native text (markdown/prose.ts): their gaps, indents
+ * and line heights are paragraph styles, so a long reply costs a few text views, not one per block.
+ */
+const Prose = memo(
+  function Prose({ runs, ink = false }: { runs: ProseRun[]; ink?: boolean }) {
+    const t = useTheme()
+    const dim = processColor(t.c.textDim)
+    // Italics read a step quieter (desktop .markdown em).
+    const quiet = processColor(t.c.textSecondary)
+    const text: TextRun[] = runs.map((r) => ({
+      text: r.text,
+      bold: r.bold ?? false,
+      italic: r.italic ?? false,
+      code: r.code ?? false,
+      strike: r.strike ?? false,
+      scale: r.scale,
+      leading: r.leading,
+      gapBefore: r.gapBefore,
+      ...(r.marker ? { color: dim } : r.italic ? { color: quiet } : {}),
+      ...(r.link ? { link: r.link } : {}),
+      ...(r.indent !== undefined ? { indent: r.indent, firstIndent: r.firstIndent ?? r.indent } : {}),
+      ...(r.heading !== undefined ? { heading: r.heading } : {}),
+    }))
+    return (
+      <RichTextView
+        runs={text}
+        ink={ink}
+        heatColor={t.c.heat}
+        fontSize={t.type.read}
+        lineHeightMultiple={READ_LEADING}
+        color={t.c.text}
+        linkColor={t.c.text}
+        codeBackground={over(t.c.washStrong, t.c.panel)}
+        monoFont={t.mono}
+        onLinkPress={openLink}
+      />
+    )
+  },
+  (a, b) => a.ink === b.ink && a.runs.length === b.runs.length && a.runs.every((r, i) => sameProseRun(r, b.runs[i]!)),
+)
 
 /** A block's text, for the fold's size budget. */
 function blockText(b: Block): string {
@@ -204,9 +274,9 @@ function blockText(b: Block): string {
 
 /**
  * A reply's markdown as native text: selectable paragraphs, headings, lists,
- * quotes, tables and code blocks. `heat` warms the newest words of a live reply.
+ * quotes, tables and code blocks. `ink` wipes in the words a live reply adds to its prose.
  */
-export const Markdown = memo(function Markdown({ text, heat }: { text: string; heat?: HeatSpan[] }) {
+export const Markdown = memo(function Markdown({ text, ink = false }: { text: string; ink?: boolean }) {
   const t = useTheme()
   const blocks = useMemo(() => parseBlocks(text), [text])
   // A reply past 8 KB shows its leading blocks until asked (desktop collapse.ts); the choice outlives a recycled row.
@@ -214,37 +284,48 @@ export const Markdown = memo(function Markdown({ text, heat }: { text: string; h
   const [expanded, setExpanded] = useRememberedToggle(visibleCount < blocks.length ? contentKey('markdown', text) : null, false)
   const folded = !expanded && visibleCount < blocks.length
   const shown = folded ? blocks.slice(0, visibleCount) : blocks
-  const last = blocks.length - 1
+  const segments = useMemo(() => segmentBlocks(shown).map((seg) => (seg.kind === 'prose' ? { ...seg, runs: proseRuns(seg.blocks) } : seg)), [shown])
   return (
-    <View layout={{ gap: t.space.sm }}>
-      {shown.map((b, i) => {
-        const warm = i === last ? heat : undefined
+    <View>
+      {segments.map((seg) => {
+        const gap = gapBefore(shown[seg.at - 1], shown[seg.at]!)
+        const body = seg.kind === 'prose' ? <Prose runs={seg.runs} ink={ink} /> : block(seg.block, seg.at)
+        return gap > 0 ? <View key={seg.at} layout={{ marginTop: gap }}>{body}</View> : <View key={seg.at}>{body}</View>
+      })}
+      {folded && <QuietLink label={`Show full output (${blocks.length - visibleCount} more blocks)`} onPress={() => setExpanded(true)} layout={{ marginTop: t.space.xs }} />}
+    </View>
+  )
+
+  function block(b: Block, i: number): React.ReactNode {
         switch (b.type) {
-          case 'heading':
-            return (
-              <AccessibleView key={i} isElement role="header" label={runsText(b.runs)}>
-                <Paragraph runs={b.runs.map((r) => ({ ...r, bold: true }))} scale={b.level <= 1 ? 1.3 : b.level === 2 ? 1.15 : 1.05} tone={t.c.bright} {...(warm ? { heat: warm } : {})} />
-              </AccessibleView>
-            )
-          case 'paragraph':
-            return <Paragraph key={i} runs={b.runs} {...(warm ? { heat: warm } : {})} />
           case 'item': {
-            const bullet = b.task ? (b.done ? '☑' : '☐') : b.ordered ? b.marker : '•'
-            return (
-              <View key={i} layout={{ flexDirection: 'row', gap: t.space.sm, paddingLeft: b.depth * t.space.lg }}>
-                <Txt variant="read" tone="textDim" mono={!b.ordered} layout={{ minWidth: 16 }}>{bullet}</Txt>
-                <View layout={{ flex: 1 }}>
-                  <Paragraph runs={b.runs} {...(warm ? { heat: warm } : {})} />
+            const bullet = b.marker.replace(/[.)]$/, '')
+            if (isStep(b)) {
+              // A step row: the number in a well, the text beside it, hairlines above and below (desktop ol > li).
+              return (
+                <View key={i}>
+                  {!isStep(shown[i - 1]) && <View layout={{ height: 1 }} style={{ background: t.c.hairline }} />}
+                  <View layout={{ flexDirection: 'row', gap: 14, paddingVertical: 10 }}>
+                    <View layout={{ width: 28, height: 22, marginTop: Math.round((t.type.read * READ_LEADING - 22) / 2), alignItems: 'center', justifyContent: 'center' }} style={{ background: over(t.c.well, t.c.panel), cornerRadius: t.radius.inline }}>
+                      <Txt variant="caption" tone="text" fontWeight="bold" lineHeight={13}>{bullet}</Txt>
+                    </View>
+                    <View layout={{ flex: 1 }}>
+                      <Paragraph runs={b.runs} ink={ink} />
+                    </View>
+                  </View>
+                  <View layout={{ height: 1 }} style={{ background: t.c.hairline }} />
                 </View>
-              </View>
-            )
+              )
+            }
+            // Any other item is prose (markdown/prose.ts).
+            return null
           }
           case 'quote':
             return (
               <View key={i} layout={{ flexDirection: 'row', gap: t.space.md }}>
-                <View layout={{ width: 2 }} style={{ background: t.c.hairline }} />
+                <View layout={{ width: 2 }} style={{ background: mix(t.c.panel, t.c.text, 0.18) }} />
                 <View layout={{ flex: 1 }}>
-                  <Paragraph runs={b.runs} tone={t.c.textSecondary} />
+                  <Paragraph runs={b.runs} tone={t.c.textSecondary} ink={ink} />
                 </View>
               </View>
             )
@@ -261,12 +342,9 @@ export const Markdown = memo(function Markdown({ text, heat }: { text: string; h
           case 'table':
             return <Table key={i} rows={b.rows} />
           case 'rule':
-            return <View key={i} layout={{ height: 1, marginVertical: t.space.sm }} style={{ background: t.c.hairline }} />
+            return <View key={i} layout={{ height: 1, marginVertical: t.space.sm }} style={{ background: mix(t.c.panel, t.c.text, 0.1) }} />
           case 'math':
             return <MathBlock key={i} tex={b.tex} text={b.text} />
         }
-      })}
-      {folded && <Button label={`Show full output (${blocks.length - visibleCount} more blocks)`} onPress={() => setExpanded(true)} layout={{ alignSelf: 'flex-start', minHeight: t.space.row }} />}
-    </View>
-  )
+  }
 })

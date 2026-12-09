@@ -84,6 +84,8 @@ try {
   ok(opened.sessionId === 's1', 'the phone opens a session')
   const state = await link.call<{ url: string; session: string }>('GET', '/state', { session: 's1' })
   ok(state.url === '/state' && state.session === 's1', 'a session route runs with the session header')
+  const part = await link.call<{ url: string; session: string }>('GET', '/proofs/media-part?path=%2Fp%2F.gg%2Fbrowser%2Fv.mp4&offset=0&length=1', { session: 's1' })
+  ok(part.url.startsWith('/proofs/media-part?') && part.session === 's1', 'recording parts run in the session')
   const refused = await link.request('POST', '/auth/logout', { session: 's1' })
   ok(refused.status === 403, 'routes off the allowlist are refused')
   const history = await link.call<{ big: string }>('GET', '/history', { session: 's1' })

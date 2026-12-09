@@ -51,7 +51,7 @@ export function itemsFromHistory(entries: readonly HistoryEntry[]): Item[] {
   for (const e of entries) {
     if (!e || typeof e !== 'object') continue
     if (e.error) {
-      items.push({ kind: 'error', id: next(), ...readChatError(e.error, e.error.scope ?? 'error') })
+      items.push({ kind: 'error', id: next(), ...readChatError(e.error, e.error.scope ?? 'error'), historical: true })
       continue
     }
     if (e.stopped) {
@@ -63,7 +63,10 @@ export function itemsFromHistory(entries: readonly HistoryEntry[]): Item[] {
       continue
     }
     if (e.security) {
-      items.push({ kind: 'security', id: next(), rule: e.security.rule, target: e.security.target })
+      const last = items[items.length - 1]
+      // Consecutive identical blocks fold into one ×N row, as live (desktop collapseSecurityRows).
+      if (last?.kind === 'security' && last.rule === e.security.rule && last.target === e.security.target) items[items.length - 1] = { ...last, count: (last.count ?? 1) + 1 }
+      else items.push({ kind: 'security', id: next(), rule: e.security.rule, target: e.security.target })
       continue
     }
     if (e.plan) {

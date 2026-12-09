@@ -34,6 +34,22 @@ const ICONS: Record<string, string> = {
   monitor: 'monitor-linear',
   terminal: 'code-square-linear',
   play: 'play-linear',
+  add: 'add-linear',
+  cross: 'close-circle-linear',
+  skill: 'magic-stick-3-linear',
+  download: 'download-minimalistic-linear',
+  list: 'list-linear',
+  warn: 'danger-triangle-linear',
+  server: 'server-2-linear',
+  branch: 'git-branch-linear',
+  wrap: 'square-forward-linear',
+  back: 'alt-arrow-left-linear',
+  find: 'magnifier-linear',
+}
+
+/** The status glyph's done check draws heavier than the circled × (desktop Studio.css `.g svg[data-icon="check"]`). */
+const VARIANTS: Record<string, { from: string; strokeWidth: number }> = {
+  tick: { from: 'check-linear', strokeWidth: 2.25 },
 }
 
 function loadIcons(path: string | undefined): { icons: Record<string, { body: string }>; aliases?: Record<string, { parent: string }>; width?: number; height?: number } {
@@ -60,6 +76,12 @@ for (const [name, id] of Object.entries(ICONS)) {
   const body = icon.body.replaceAll('currentColor', '#000000')
   writeFileSync(join(out, `${name}.svg`), `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${set.height ?? size}">${body}</svg>\n`)
 }
+for (const [name, { from, strokeWidth }] of Object.entries(VARIANTS)) {
+  const icon = set.icons[from]
+  if (!icon) throw new Error(`Solar has no ${from}`)
+  const body = icon.body.replaceAll('currentColor', '#000000').replace(/stroke-width="[\d.]+"/g, `stroke-width="${strokeWidth}"`)
+  writeFileSync(join(out, `${name}.svg`), `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${set.height ?? size}">${body}</svg>\n`)
+}
 writeFileSync(
   join(out, 'LICENSE'),
   `Solar Icons by 480 Design (https://github.com/480-Design/Solar-Icon-Set),
@@ -68,4 +90,4 @@ International License (https://creativecommons.org/licenses/by/4.0/).
 "Solar Icons by 480 Design."
 `,
 )
-console.log(`wrote ${Object.keys(ICONS).length} icons to ${out}`)
+console.log(`wrote ${Object.keys(ICONS).length + Object.keys(VARIANTS).length} icons to ${out}`)

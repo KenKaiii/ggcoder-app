@@ -39,6 +39,8 @@ export interface ChatError {
   reason?: string
   scope?: string
   text?: string
+  /** Restored from history: an earlier attempt, never the current one. */
+  historical?: boolean
 }
 
 export interface SubAgentLine {
@@ -84,12 +86,6 @@ export interface ToolsItem {
 
 export type HookKind = 'ideal' | 'verification' | 'loop_break' | 'regrounding'
 
-/** Where each streamed chunk of a live reply starts, and when it landed (for the heat). */
-export interface StreamMark {
-  from: number
-  at: number
-}
-
 export type Item =
   | {
       kind: 'user'
@@ -105,13 +101,13 @@ export type Item =
       /** A Play message delivered to this thread (a job or notice), or a coder's reply. */
       play?: PlayBubble
     }
-  | { kind: 'assistant'; id: number; text: string; at?: number; live?: boolean; marks?: StreamMark[] }
+  | { kind: 'assistant'; id: number; text: string; at?: number; live?: boolean }
   | { kind: 'ken'; id: number; text: string; live?: boolean }
   | { kind: 'info'; id: number; text: string }
   | ToolsItem
   | ({ kind: 'error'; id: number } & ChatError)
-  | { kind: 'security'; id: number; rule: string; target: string }
-  | { kind: 'hook'; id: number; hook: HookKind }
+  | { kind: 'security'; id: number; rule: string; target: string; count?: number }
+  | { kind: 'hook'; id: number; hook: HookKind; verificationReason?: 'recheck' | 'check_review' }
   | { kind: 'images'; id: number; images: { src: string; path?: string }[] }
   /** Recordings a browser or device call saved (annotated reels), by file path. */
   | { kind: 'videos'; id: number; videos: VisualMedia[] }
@@ -140,6 +136,8 @@ export type Item =
       output: string
       exitCode?: number | null
       durationMs?: number
+      /** When the phone saw it start: the card's running clock. */
+      startedAt?: number
       cancelled?: boolean
       error?: string
     }
@@ -176,6 +174,8 @@ export interface AgentState {
 export interface QueuedMessage {
   id: string
   text: string
+  /** Already handed to the agent: too late to cancel. */
+  delivering?: boolean
 }
 
 export interface SessionView {
@@ -187,6 +187,10 @@ export interface SessionView {
   /** One line under the transcript: thinking…, cancelling…, Response ready in 12s. */
   status: string
   thinkingSince: number | null
+  /** What the working line says besides working: a retry, or a reply cut off. */
+  workState: 'working' | 'retrying' | 'interrupted'
+  /** Sent while idle, until the run starts (or gives up): the working line says "Sending…". */
+  sendingAt: number | null
   liveTools: LiveTool[]
   tokens: number
   contextTokens: number
@@ -196,6 +200,8 @@ export interface SessionView {
   planProgress: { total: number; completed: number[] }
   mcpElicit: { id: string; message?: string; [key: string]: unknown } | null
   kenRunning: boolean
+  /** When Ken's own turn began: his working line's clock. */
+  kenStartedAt: number | null
   autopilotReviewing: boolean
   /** Background tasks (dev servers) from `tasks`. */
   tasks: unknown[]
@@ -232,6 +238,8 @@ export function emptySession(sessionId: string): SessionView {
     runState: 'idle',
     status: 'ready',
     thinkingSince: null,
+    workState: 'working',
+    sendingAt: null,
     liveTools: [],
     tokens: 0,
     contextTokens: 0,
@@ -241,6 +249,7 @@ export function emptySession(sessionId: string): SessionView {
     planProgress: { total: 0, completed: [] },
     mcpElicit: null,
     kenRunning: false,
+    kenStartedAt: null,
     autopilotReviewing: false,
     tasks: [],
     run: {

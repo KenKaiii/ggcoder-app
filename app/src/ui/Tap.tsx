@@ -29,6 +29,7 @@ export interface TapProps {
 }
 
 /** Anything tappable: a hit area of at least 44 pt and its role spoken. A tap recognizer, so drags still scroll. */
+// focus-visible: AccessibleView takes keyboard focus when it can be pressed and draws the system halo.
 export function Tap({ onPress, onLongPress, label, hint, role = 'button', selected, disabled, expanded, haptic: feel, layout, style, children }: TapProps) {
   // A hold that fires also lifts as a tap; this flag keeps that lift from pressing too.
   const holding = useRef(false)

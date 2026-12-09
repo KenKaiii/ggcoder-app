@@ -9,4 +9,6 @@ export declare class KeyboardDock extends View {
   public constructor()
   /** Points kept between the content and the keyboard's top edge while it is up. */
   gap: number
+  /** The list beside the dock runs underneath it, inset by the dock's height. */
+  under: boolean
 }

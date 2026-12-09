@@ -15,4 +15,5 @@ final class HybridKeyboardDock: HybridKeyboardDockSpec {
   }
 
   var gap: Double = 0 { didSet { view.gap = CGFloat(gap) } }
+  var under: Bool = false { didSet { view.under = under } }
 }

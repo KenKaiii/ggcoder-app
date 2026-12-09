@@ -75,24 +75,24 @@ export function PlanReviewScreen() {
                 style={{ background: t.c.field, cornerRadius: t.radius.control }}
               />
               <View layout={{ flexDirection: 'row', gap: t.space.sm }}>
-                <Button label="Back" onPress={() => setRevising(false)} layout={{ flex: 1, height: 48 }} />
-                <Button label="Send changes" kind="primary" onPress={() => void decide('revise')} disabled={!feedback.trim()} busy={busy === 'revise'} layout={{ flex: 2, height: 48 }} />
+                <Button label="Back" onPress={() => setRevising(false)} size="lg" layout={{ flex: 1 }} />
+                <Button label="Send changes" kind="primary" onPress={() => void decide('revise')} disabled={!feedback.trim()} busy={busy === 'revise'} size="lg" layout={{ flex: 2 }} />
               </View>
             </>
           ) : confirmReject ? (
             <>
               <Txt variant="meta" tone="textSecondary">Reject this plan? The agent drops it and waits for new instructions.</Txt>
               <View layout={{ flexDirection: 'row', gap: t.space.sm }}>
-                <Button label="Keep it" onPress={() => setConfirmReject(false)} layout={{ flex: 1, height: 48 }} />
-                <Button label="Reject plan" kind="danger" onPress={() => void decide('rejected')} busy={busy === 'rejected'} layout={{ flex: 1, height: 48 }} />
+                <Button label="Keep it" onPress={() => setConfirmReject(false)} size="lg" layout={{ flex: 1 }} />
+                <Button label="Reject plan" kind="danger" onPress={() => void decide('rejected')} busy={busy === 'rejected'} size="lg" layout={{ flex: 1 }} />
               </View>
             </>
           ) : (
             <>
-              <Button label="Accept and build" kind="primary" onPress={() => void decide('accepted')} busy={busy === 'accepted'} layout={{ height: 52 }} haptic="medium" />
+              <Button label="Accept and build" kind="primary" onPress={() => void decide('accepted')} busy={busy === 'accepted'} size="lg" haptic="medium" />
               <View layout={{ flexDirection: 'row', gap: t.space.sm, justifyContent: 'space-between' }}>
-                <Button label="Revise" onPress={() => setRevising(true)} layout={{ flex: 1, height: 48 }} />
-                <Button label="Reject" kind="danger" onPress={() => setConfirmReject(true)} layout={{ height: 48 }} />
+                <Button label="Revise" onPress={() => setRevising(true)} size="lg" layout={{ flex: 1 }} />
+                <Button label="Reject" kind="danger" onPress={() => setConfirmReject(true)} size="lg" />
               </View>
             </>
           )}

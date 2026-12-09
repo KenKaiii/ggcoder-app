@@ -3,6 +3,9 @@ import type { StackNavigationProp } from 'nitro-ui-navigation'
 
 /** Every screen on the phone. Sheets act on the session that opened them (`key`). */
 export type Routes = {
+  /** Where the app opens: your computer, the captains and the channels. */
+  Home: undefined
+  /** The open thread (the store's current session). */
   Chat: undefined
   More: { key: string }
   Model: { key: string }

@@ -9,7 +9,7 @@ import type { PlayChannelState, PlayRequest } from '../wire/protocol'
 import { Button } from '../ui/Button'
 import { DotFace } from '../ui/DotFace'
 import { Txt } from '../ui/Txt'
-import { Question } from './chat/AskCard'
+import { QuestionOptions } from './chat/Ask'
 import { Heading } from './play/parts'
 
 /** One open request: who asks, in which channel, and its questions. It's sent once every question has an answer. */
@@ -20,7 +20,7 @@ function RequestCard({ request, channel, from }: { request: PlayRequest; channel
   const [answers, setAnswers] = useState<AskAnswers>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const critter = request.project ? coderCritter(request.project) : channel.lead.critter
+  const critter = request.project ? coderCritter(request.project, channel.lead.critter.tint) : channel.lead.critter
 
   const answer = (qid: string, a: string | string[]) => {
     const next = { ...answers, [qid]: a }
@@ -54,7 +54,7 @@ function RequestCard({ request, channel, from }: { request: PlayRequest; channel
         <Button label="Open" kind="text" onPress={open} hint="Shows the question in its thread" />
       </View>
       {request.questions.map((q) => (
-        <Question key={q.id} q={q} answer={answers[q.id]} locked={busy || answers[q.id] !== undefined} onAnswer={(a) => answer(q.id, a)} />
+        <QuestionOptions key={q.id} q={q} answer={answers[q.id]} locked={busy || answers[q.id] !== undefined} onAnswer={(a) => answer(q.id, a)} />
       ))}
       {busy && <Txt variant="caption" tone="textDim">Sending your answer…</Txt>}
       {error && <Txt variant="caption" tone="error">{error}</Txt>}

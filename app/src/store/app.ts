@@ -15,14 +15,17 @@ import type {
   PlayRequest,
   PlayState,
   PlayWatch,
+  VisualMedia,
   WorkspaceMode,
 } from '../wire/protocol'
 import { itemsFromHistory, type HistoryEntry } from './history'
+import { fetchRecording, type MediaPart, type RecordingPlayer } from './media'
 import { allWatch, folderName, projectWatchOf, type PlayAt } from './play'
 import {
   addUserMessage,
   answerAsk,
   clearElicit,
+  clearSending,
   closePlanReview,
   reduceSession,
   skipAsk,
@@ -79,6 +82,8 @@ export interface AppState {
   paired: Credentials | null
   link: LinkStatus | 'unpaired'
   linkReason: string | null
+  /** The link has been up at least once since launch: a later wait is a reconnect. */
+  linkedOnce: boolean
   machine: PhoneMachine | null
   live: PhoneLiveSession[]
   /** Play's channels, coders and open requests; null until the computer sends them. */
@@ -117,6 +122,8 @@ export class AppStore {
   private linkOff: (() => void)[] = []
   private unsubs = new Map<string, () => void>()
   private readonly now: () => number
+  /** On the demo's pretend computer: nothing about it is saved. */
+  private demo = false
 
   constructor(private readonly deps: AppDeps) {
     this.now = deps.now ?? (() => Date.now())
@@ -125,6 +132,7 @@ export class AppStore {
       paired,
       link: paired ? 'connecting' : 'unpaired',
       linkReason: null,
+      linkedOnce: false,
       machine: paired?.machine ?? null,
       live: [],
       play: null,
@@ -171,6 +179,19 @@ export class AppStore {
     this.attach(link)
   }
 
+  /** The demo: a pretend computer (Pair screen, development builds), kept only in memory. */
+  startDemo(link: LinkLike): void {
+    this.demo = true
+    const machine = link.machine ?? { name: 'Demo', platform: 'demo' }
+    const creds: Credentials = { v: 1, relay: 'demo', room: 'demo', hostKey: '', phoneSecret: '', deviceId: 'demo', token: 'demo', machine }
+    this.set({ paired: creds, machine })
+    this.attach(link)
+  }
+
+  get inDemo(): boolean {
+    return this.demo
+  }
+
   private connect(creds: Credentials): void {
     this.attach(this.deps.makeLink(creds))
   }
@@ -180,14 +201,14 @@ export class AppStore {
     this.link = link
     this.linkOff = [
       link.onStatus((status) => {
-        this.set({ link: status, linkReason: link.reason, machine: link.machine ?? this.state.machine })
+        this.set({ link: status, linkReason: link.reason, machine: link.machine ?? this.state.machine, ...(status === 'online' ? { linkedOnce: true } : {}) })
         if (status === 'unpaired') this.forget(link.reason)
       }),
       link.onLive((live) => this.set({ live })),
       link.onPlay((play) => this.set({ play, playError: null })),
       link.onOnline(() => void this.reopenAll()),
     ]
-    this.set({ link: link.status, linkReason: link.reason, machine: link.machine ?? this.state.machine })
+    this.set({ link: link.status, linkReason: link.reason, machine: link.machine ?? this.state.machine, linkedOnce: link.status === 'online' })
     link.start()
   }
 
@@ -203,8 +224,10 @@ export class AppStore {
   /** This phone is no longer paired: drop everything tied to that computer. */
   private forget(reason: string | null): void {
     this.detach()
-    this.deps.saveCredentials(null)
-    this.set({ paired: null, link: 'unpaired', linkReason: reason, machine: null, live: [], play: null, playError: null, sessions: {}, currentKey: null })
+    // Leaving the demo forgets nothing real: no pairing was saved for it.
+    if (!this.demo) this.deps.saveCredentials(null)
+    this.demo = false
+    this.set({ paired: null, link: 'unpaired', linkReason: reason, linkedOnce: false, machine: null, live: [], play: null, playError: null, sessions: {}, currentKey: null })
   }
 
   /** Settings › Unpair: tell the computer, then forget it either way. */
@@ -351,6 +374,14 @@ export class AppStore {
     })
   }
 
+  /** A recording this session made: fetched into the phone's cache in parts, then played full screen. */
+  async playRecording(key: string, video: VisualMedia, player: RecordingPlayer, onProgress: (done: number) => void): Promise<void> {
+    const read = (path: string, offset: number, length: number) =>
+      this.callIn<MediaPart>(key, 'GET', `/proofs/media-part?path=${encodeURIComponent(path)}&offset=${offset}&length=${length}`, undefined, 60_000)
+    const name = await fetchRecording(read, video.path, player, onProgress)
+    await player.play(name, video.label ?? video.path.split(/[/\\]/).pop() ?? 'Recording')
+  }
+
   /** A local image a reply shows (`![](shot.png)`), read on the computer and downscaled there, as a data URL. */
   readImage(key: string, path: string): Promise<string> {
     const id = `${this.sessionId(key)}\n${path}`
@@ -369,8 +400,14 @@ export class AppStore {
   async send(key: string, text: string, attachments: Attachment[] = [], meta?: Record<string, unknown>): Promise<void> {
     const images = attachments.filter((a) => a.kind === 'image').map((a) => `data:${a.mediaType};base64,${a.data}`)
     const chips = attachments.filter((a) => a.kind !== 'image').map((a) => ({ kind: a.kind === 'video' ? ('video' as const) : ('file' as const), name: a.name }))
-    this.view(key, (v) => addUserMessage(v, { text, images, attachments: chips, ...(meta?.kenSent === true ? { kenSent: true } : {}) }, this.now()))
-    await this.callIn(key, 'POST', '/prompt', { text, attachments, ...(meta ? { meta } : {}) }, 60_000)
+    const at = this.now()
+    this.view(key, (v) => addUserMessage(v, { text, images, attachments: chips, ...(meta?.kenSent === true ? { kenSent: true } : {}) }, at))
+    try {
+      await this.callIn(key, 'POST', '/prompt', { text, attachments, ...(meta ? { meta } : {}) }, 60_000)
+    } catch (err) {
+      this.view(key, (v) => clearSending(v, at))
+      throw err
+    }
   }
 
   cancel(key: string): Promise<unknown> {

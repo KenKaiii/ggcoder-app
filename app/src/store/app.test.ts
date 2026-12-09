@@ -79,6 +79,18 @@ describe('AppStore', () => {
     expect(await store.openSession({ sessionPath: '/s/a.jsonl' })).toBe(key)
   })
 
+  test('going back home leaves the chat but keeps its session to come back to', async () => {
+    const { store, pc } = await setup()
+    const key = await store.openSession({ sessionPath: '/s/a.jsonl', cwd: '/p' })
+    pc.received.length = 0
+    store.setCurrent(null)
+    expect(store.getState().currentKey).toBe(null)
+    expect(store.getState().sessions[key]?.sessionId).toBe('sid1')
+    expect(pc.received.some((m) => m.t === 'req' && m.path === '/phone/release')).toBe(false)
+    expect(await store.openSession({ sessionPath: '/s/a.jsonl' })).toBe(key)
+    expect(store.getState().currentKey).toBe(key)
+  })
+
   test('sends prompts, answers questions and stops runs in its session', async () => {
     const { store, pc } = await setup()
     const key = await store.openSession({ cwd: '/p' })

@@ -27,4 +27,8 @@ export declare class RichText extends View {
   /** 0 for no limit. */
   numberOfLines: number
   onLinkPress?: (url: string) => void
+  /** Text added while on wipes in word by word, left to right, cooling from `heatColor` (a streaming reply). */
+  ink: boolean
+  /** 0xRRGGBBAA: the colour a fresh word lands in. */
+  heatColor: number
 }

@@ -216,16 +216,12 @@ class Draft {
     const at = this.index(run.streamingId)
     const current = at >= 0 ? this.s.items[at] : undefined
     if (current?.kind === 'assistant') {
-      this.items[at] = {
-        ...current,
-        text: current.text + chunk,
-        marks: [...(current.marks ?? []), { from: current.text.length, at: now }],
-      }
+      this.items[at] = { ...current, text: current.text + chunk }
       return
     }
     const id = this.nextId()
     run.streamingId = id
-    this.push({ kind: 'assistant', id, text: chunk, at: now, live: true, marks: [{ from: 0, at: now }] })
+    this.push({ kind: 'assistant', id, text: chunk, at: now, live: true })
   }
 
   endStreamingText(): void {
@@ -233,7 +229,7 @@ class Draft {
     const at = this.index(run.streamingId)
     const current = at >= 0 ? this.s.items[at] : undefined
     if (current?.kind === 'assistant') {
-      const { marks: _marks, live: _live, ...done } = current
+      const { live: _live, ...done } = current
       this.items[at] = done
     }
     run.streamingId = null
@@ -298,8 +294,8 @@ function askItem(d: Draft, prompt: AskUserPrompt): Item {
 function parseQueued(d: Data): { count: number; messages: QueuedMessage[] } {
   const messages = Array.isArray(d.messages)
     ? (d.messages as unknown[]).flatMap((m) => {
-        const x = m as { id?: unknown; text?: unknown }
-        return typeof x?.id === 'string' && typeof x.text === 'string' ? [{ id: x.id, text: x.text }] : []
+        const x = m as { id?: unknown; text?: unknown; delivering?: unknown }
+        return typeof x?.id === 'string' && typeof x.text === 'string' ? [{ id: x.id, text: x.text, ...(x.delivering === true ? { delivering: true } : {}) }] : []
       })
     : []
   return { count: num(d.count) ?? messages.length, messages }
@@ -450,11 +446,21 @@ export function reduceSession(prev: SessionView, e: SessionEvent, now: number): 
       s.liveTools = []
       s.thinkingSince = null
       s.status = 'thinking…'
+      s.workState = 'working'
+      s.sendingAt = null
+      break
+    case 'retry':
+      if (s.running && d.silent !== true) s.workState = 'retrying'
+      break
+    case 'max_turns':
+      if (s.running && d.continued !== true) s.workState = 'interrupted'
       break
     case 'thinking_delta':
       if (s.thinkingSince === null) s.thinkingSince = now
+      if (s.workState === 'retrying') s.workState = 'working'
       break
     case 'text_delta': {
+      if (s.workState === 'retrying') s.workState = 'working'
       draft.finalizeThinking()
       const chunk = str(d.text)
       if (run.turnEnded) {
@@ -478,6 +484,7 @@ export function reduceSession(prev: SessionView, e: SessionEvent, now: number): 
       draft.endStreamingText()
       break
     case 'tool_call_start': {
+      if (s.workState === 'retrying') s.workState = 'working'
       draft.finalizeThinking()
       draft.releaseHeld(now)
       draft.endStreamingText()
@@ -606,6 +613,7 @@ export function reduceSession(prev: SessionView, e: SessionEvent, now: number): 
     case 'truncated':
       // A reply cut off at the output limit continues mid-sentence: one bubble.
       if (d.continued === true) run.turnEnded = false
+      else if (s.running) s.workState = 'interrupted'
       break
     case 'agent_done': {
       draft.releaseHeld(now)
@@ -664,6 +672,7 @@ export function reduceSession(prev: SessionView, e: SessionEvent, now: number): 
       run.armed = []
       s.running = false
       s.runState = 'idle'
+      s.workState = 'working'
       draft.endStreamingText()
       draft.finalizeThinking()
       const cancelled = d.cancelled === true
@@ -815,7 +824,14 @@ export function reduceSession(prev: SessionView, e: SessionEvent, now: number): 
       break
     case 'security_block':
       draft.endStreamingText()
-      draft.push({ kind: 'security', id: draft.nextId(), rule: str(d.rule), target: str(d.target) })
+      {
+        const rule = str(d.rule)
+        const target = str(d.target)
+        const last = s.items[s.items.length - 1]
+        // The same block again (a retry) bumps the last row's ×N instead of filling the chat.
+        if (last?.kind === 'security' && last.rule === rule && last.target === target) draft.items[draft.items.length - 1] = { ...last, count: (last.count ?? 1) + 1 }
+        else draft.push({ kind: 'security', id: draft.nextId(), rule, target })
+      }
       break
     case 'hook_armed': {
       const kind = str(d.kind, 'ideal')
@@ -837,8 +853,9 @@ export function reduceSession(prev: SessionView, e: SessionEvent, now: number): 
         draft.endStreamingText()
       }
       const last = s.items[s.items.length - 1]
+      const reason = kind === 'verification' && (d.verificationReason === 'recheck' || d.verificationReason === 'check_review') ? d.verificationReason : undefined
       // One review can inject several times; the notice is the same sentence each time.
-      if (!(last?.kind === 'hook' && last.hook === kind)) draft.push({ kind: 'hook', id: draft.nextId(), hook: kind })
+      if (!(last?.kind === 'hook' && last.hook === kind && last.verificationReason === reason)) draft.push({ kind: 'hook', id: draft.nextId(), hook: kind, ...(reason ? { verificationReason: reason } : {}) })
       break
     }
     case 'session_reset': {
@@ -881,6 +898,7 @@ export function reduceSession(prev: SessionView, e: SessionEvent, now: number): 
     // Ken (the mentor) streams into his own bubble.
     case 'ken_run_start':
       s.kenRunning = true
+      s.kenStartedAt = now
       draft.endKen()
       break
     case 'ken_text_delta':
@@ -892,6 +910,7 @@ export function reduceSession(prev: SessionView, e: SessionEvent, now: number): 
       break
     case 'ken_run_end':
       s.kenRunning = false
+      s.kenStartedAt = null
       draft.endKen()
       break
     // A `!` command the user ran from this phone.
@@ -947,7 +966,13 @@ export function addUserMessage(
     ...(input.kenSent ? { kenSent: true } : {}),
     ...(prev.running ? { queued: true } : {}),
   })
+  if (!prev.running) draft.s.sendingAt = now
   return draft.s
+}
+
+/** A send that failed or never started a run: the working line stops saying "Sending…". */
+export function clearSending(prev: SessionView, sentAt: number): SessionView {
+  return prev.sendingAt === sentAt ? { ...prev, sendingAt: null } : prev
 }
 
 /** Record answers on a question card; `sent` once every question has one. */
@@ -968,11 +993,11 @@ export function skipAsk(prev: SessionView, promptId: string): SessionView {
   return draft.s
 }
 
-export function addShellRow(prev: SessionView, runId: string, command: string): SessionView {
+export function addShellRow(prev: SessionView, runId: string, command: string, now?: number): SessionView {
   const draft = new Draft(prev)
   const id = draft.nextId()
   draft.s.run.shellRows = { ...draft.s.run.shellRows, [runId]: id }
-  draft.push({ kind: 'shell', id, runId, command, status: 'running', output: '' })
+  draft.push({ kind: 'shell', id, runId, command, status: 'running', output: '', ...(now !== undefined ? { startedAt: now } : {}) })
   return draft.s
 }
 

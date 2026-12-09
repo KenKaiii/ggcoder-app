@@ -11,3 +11,9 @@ Use [nitro-ui-performance](.agents/skills/nitro-ui-performance/SKILL.md) when ad
 `ios/` and `android/` are permanent, user-owned native projects. Native app settings and delegate customizations belong in those projects. Local Nitro modules live in `Modules/`, with their specs, Swift and Kotlin implementations, and native build manifests. `.nitro/` contains disposable build metadata and links to those sources. Run `bun run nitro-ui prepare` after changing module configuration or specs; do not edit generated files in `.nitro/`.
 
 When NitroUI seems to be missing a feature, prop, or API, start with [nitro-ui-missing-api](.agents/skills/nitro-ui-missing-api/SKILL.md). For app-specific native functionality, use [nitro-ui-native-code](.agents/skills/nitro-ui-native-code/SKILL.md) to create or extend an app-local module or native view. The CLI scaffolds modules with `bun run nitro-ui module FeatureName`.
+
+## Seeing the app (Simulator)
+
+- `bun run ios` builds unsigned, so the Keychain can't be read there: the app treats that as "not paired" (`src/store/pairing-store.ts`).
+- Point the app at a running bundler: `xcrun simctl launch booted com.ggcoder.mobile -NitroUIDevServerURL http://localhost:8081`.
+- The demo (development builds only): sample Play channels and threads served by `src/demo/demo-link.ts`, with no computer. Open it from the Pair screen's "Open the demo", or without a tap by leaving the link for launch: `xcrun simctl spawn booted defaults write com.ggcoder.mobile gg.pendingURL "ggcoder://demo?open=app"` and `xcrun simctl spawn booted defaults write com.ggcoder.mobile gg.pendingURLAt -float $(date +%s)` (`open=captain|app|site`, or none for Play home), then launch the app within two minutes: older links are dropped. Leave it from Settings.

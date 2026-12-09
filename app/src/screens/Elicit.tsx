@@ -74,10 +74,10 @@ export function ElicitScreen() {
       </ScrollView>
       {prompt && (
         <View layout={{ padding: t.space.gutter, gap: t.space.sm }}>
-          <Button label="Send" kind="primary" onPress={() => void answer('accept')} disabled={missing} layout={{ height: 52 }} />
+          <Button label="Send" kind="primary" onPress={() => void answer('accept')} disabled={missing} size="lg" />
           <View layout={{ flexDirection: 'row', gap: t.space.sm }}>
-            <Button label="Decline" onPress={() => void answer('decline')} layout={{ flex: 1, height: 48 }} />
-            <Button label="Not now" kind="text" onPress={() => void answer('cancel')} layout={{ flex: 1, height: 48 }} />
+            <Button label="Decline" onPress={() => void answer('decline')} size="lg" layout={{ flex: 1 }} />
+            <Button label="Not now" kind="text" onPress={() => void answer('cancel')} size="lg" layout={{ flex: 1 }} />
           </View>
         </View>
       )}

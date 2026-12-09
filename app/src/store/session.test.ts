@@ -5,7 +5,7 @@ import lifecycle from './fixtures/lifecycle.json'
 import simple from './fixtures/simple-reply.json'
 import tools from './fixtures/tools-and-subagents.json'
 import { itemsFromHistory, type HistoryEntry } from './history'
-import { addShellRow, addUserMessage, answerAsk, closePlanReview, reduceSession, type SessionEvent } from './session'
+import { addShellRow, addUserMessage, answerAsk, clearSending, closePlanReview, reduceSession, type SessionEvent } from './session'
 import { emptySession, type Item, type SessionView } from './types'
 
 function play(events: SessionEvent[], start = emptySession('s1'), t0 = 1000, step = 100): SessionView {
@@ -21,7 +21,6 @@ describe('session reducer', () => {
     expect(mid.thinkingSince).toBe(null)
     const live = only(mid, 'assistant')[0]!
     expect(live).toMatchObject({ text: 'Hello', live: true })
-    expect(live.marks).toEqual([{ from: 0, at: 1300 }])
 
     const s = play(simple)
     expect(kinds(s)).toEqual(['assistant'])
@@ -321,4 +320,50 @@ describe('joining mid-run (desktop fillReplyGap)', () => {
     const after = reduceSession(s, ready({ compacting: false }), 5000)
     expect(only(after, 'compaction')[0]?.status).toBe('done')
   })
+})
+
+describe('working states', () => {
+  const ev = (v: ReturnType<typeof emptySession>, type: string, data: Record<string, unknown> = {}, now = 1000) => reduceSession(v, { type, data }, now)
+  test('a send while idle says Sending until the run starts', () => {
+    let v = addUserMessage(emptySession('s'), { text: 'hi' }, 500)
+    expect(v.sendingAt).toBe(500)
+    expect(clearSending(v, 400).sendingAt).toBe(500)
+    expect(clearSending(v, 500).sendingAt).toBeNull()
+    v = ev(v, 'run_start')
+    expect(v.sendingAt).toBeNull()
+    expect(addUserMessage(v, { text: 'queued' }, 600).sendingAt).toBeNull()
+  })
+  test('retrying clears on progress; an unfinished reply is interrupted until the run ends', () => {
+    let v = ev(emptySession('s'), 'run_start')
+    v = ev(v, 'retry')
+    expect(v.workState).toBe('retrying')
+    expect(ev(v, 'retry', { silent: true }).workState).toBe('retrying')
+    v = ev(v, 'text_delta', { text: 'a' })
+    expect(v.workState).toBe('working')
+    expect(ev(v, 'retry', { silent: true }).workState).toBe('working')
+    v = ev(v, 'truncated', { continued: false })
+    expect(v.workState).toBe('interrupted')
+    v = ev(v, 'run_end')
+    expect(v.workState).toBe('working')
+  })
+})
+
+describe('notice rows', () => {
+  const ev = (v: ReturnType<typeof emptySession>, type: string, data: Record<string, unknown> = {}) => reduceSession(v, { type, data }, 1000)
+  test('the same safety block again folds into ×N', () => {
+    let v = ev(emptySession('s'), 'security_block', { rule: 'typosquat', target: 'reqeusts' })
+    v = ev(v, 'security_block', { rule: 'typosquat', target: 'reqeusts' })
+    v = ev(v, 'security_block', { rule: 'typosquat', target: 'other' })
+    expect(v.items.map((i) => (i.kind === 'security' ? [i.target, i.count ?? 1] : null))).toEqual([['reqeusts', 2], ['other', 1]])
+  })
+  test('a verification hook keeps why it fired', () => {
+    const v = ev(emptySession('s'), 'hook', { kind: 'verification', verificationReason: 'recheck' })
+    expect(v.items[0]).toMatchObject({ kind: 'hook', hook: 'verification', verificationReason: 'recheck' })
+  })
+})
+
+test('restored safety blocks fold too', () => {
+  const sec = { rule: 'typosquat', target: 'x' } as const
+  const items = itemsFromHistory([{ role: 'system', security: sec }, { role: 'system', security: sec }] as unknown as HistoryEntry[])
+  expect(items.filter((i) => i.kind === 'security').map((i) => (i.kind === 'security' ? i.count : 0))).toEqual([2])
 })

@@ -10,6 +10,7 @@ describe('palette contrast (WCAG 2.2 AA)', () => {
       raised: c.raised,
       wash: over(c.wash, c.glass),
       washStrong: over(c.washStrong, c.glass),
+      well: over(c.well, c.panel),
       code: over(c.codeBg, c.glass),
     }
     for (const [ink, color] of Object.entries({ text: c.text, textSecondary: c.textSecondary, textMuted: c.textMuted, textDim: c.textDim })) {
@@ -24,6 +25,12 @@ describe('palette contrast (WCAG 2.2 AA)', () => {
     })
     test(`${name}: error holds 4.5 on glass and panel`, () => {
       for (const fill of [c.glass, c.panel]) expect(contrast(c.error, fill)).toBeGreaterThanOrEqual(4.5)
+    })
+    test(`${name}: output box text (text, secondary, muted) holds 4.5 on wash soft over the panel`, () => {
+      for (const ink of [c.text, c.textSecondary, c.textMuted]) expect(contrast(ink, over(c.washSoft, c.panel))).toBeGreaterThanOrEqual(4.5)
+    })
+    test(`${name}: warning holds 4.5 on glass and panel`, () => {
+      for (const fill of [c.glass, c.panel]) expect(contrast(c.warning, fill)).toBeGreaterThanOrEqual(4.5)
     })
     test(`${name}: paired inks on their fills`, () => {
       expect(contrast(c.onBright, c.bright)).toBeGreaterThanOrEqual(4.5)

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { channel } from '../test-support/play-fixtures'
 import type { PlayCoderState, PlayState } from '../wire/protocol'
-import { allWatch, coderCritter, coderPreview, coderUnread, leadPreview, leadUnread, needsYou, playThreadOf, quickAnswers, requestsFor, validChannelName } from './play'
+import { allWatch, coderCritter, filterChannels, coderPreview, coderUnread, leadPreview, leadUnread, needsYou, playThreadOf, quickAnswers, requestsFor, trayRequests, validChannelName } from './play'
 
 const coder = (over: Partial<PlayCoderState> = {}): PlayCoderState => ({ project: '/p/app', sessionPath: '/s/c1.jsonl', title: 'Fix login', status: 'working', queued: 0, ...over })
 
@@ -20,12 +20,13 @@ describe('Play helpers', () => {
   })
 
   test('row lines say what a captain and a coder are doing', () => {
-    expect(leadPreview(channel(), true)).toBe('Needs you')
-    expect(leadPreview(channel({ folders: [] }), false)).toBe('Add projects to start')
-    expect(leadPreview(channel({ reading: ['/p/app'] }), false)).toBe('Reading projects…')
-    expect(leadPreview(channel({ status: 'working' }), false)).toBe('Working…')
-    expect(coderPreview(coder({ status: 'queued' }))).toBe('Waiting: Fix login')
-    expect(coderPreview(coder({ queued: 2 }))).toBe('Fix login · 2 waiting')
+    expect(leadPreview(channel(), true)).toEqual({ text: 'Needs you', mark: 'ask' })
+    expect(leadPreview(channel({ folders: [] }), false)).toEqual({ text: 'Add projects to start' })
+    expect(leadPreview(channel({ reading: ['/p/app'] }), false)).toEqual({ text: 'Reading projects…', mark: 'run' })
+    expect(leadPreview(channel({ status: 'working' }), false)).toEqual({ text: 'Thinking', mark: 'run' })
+    expect(leadPreview(channel({ status: 'asking', coders: [coder(), coder({ project: '/p/b' }), coder({ status: 'asking' })] }), false)).toEqual({ text: 'Leading 2 coders', mark: 'run' })
+    expect(coderPreview(coder({ status: 'queued' }))).toEqual({ text: 'Waiting: Fix login' })
+    expect(coderPreview(coder({ queued: 2 }))).toEqual({ text: 'Fix login · 2 waiting', mark: 'run' })
   })
 
   test('finds which thread a session is', () => {
@@ -85,4 +86,42 @@ describe('Play helpers', () => {
     expect(quickAnswers({ id: 'q', question: 'Which?', kind: 'choice', options: [{ label: '1' }, { label: '2' }, { label: '3' }, { label: '4' }] })).toBeNull()
     expect(quickAnswers({ id: 'q', question: 'x', kind: 'text' })).toBeNull()
   })
+})
+
+test("the tray leaves out a question already open in this thread's own panel", () => {
+  const place = { channelId: 'web', project: null }
+  const requests = [
+    { sessionId: 'lead', channelId: 'web', project: null, sessionPath: null, askId: 'q1', questions: [] },
+    { sessionId: 'lead', channelId: 'web', project: null, sessionPath: null, askId: 'q2', questions: [] },
+    { sessionId: 'coder', channelId: 'web', project: '/p/app', sessionPath: null, askId: 'q1', questions: [] },
+  ]
+  expect(trayRequests(requests, place, 'lead', ['q1']).map((r) => `${r.sessionId}:${r.askId}`)).toEqual(['lead:q2', 'coder:q1'])
+  expect(trayRequests(requests, place, null, ['q1'])).toHaveLength(3)
+})
+
+test('search keeps a matching channel whole, and otherwise only its matching coders', () => {
+  const web = channel({ id: 'web', name: 'launch', lead: { name: 'Kapitan', critter: coderCritter('y') }, coders: [coder({ project: '/p/shop-app' }), coder({ project: '/p/shop-site' })] })
+  const docs = channel({ id: 'docs', name: 'docs', lead: { name: 'Pip', critter: coderCritter('x') }, coders: [] })
+  const ids = (q: string) => filterChannels([web, docs], q).map((m) => `${m.channel.id}:${m.showLead ? 'lead' : '-'}:${m.coders.map((k) => k.project).join(',')}`)
+  expect(ids('')).toEqual(['web:lead:/p/shop-app,/p/shop-site', 'docs:lead:'])
+  expect(ids('  PIP ')).toEqual(['docs:lead:'])
+  expect(ids('team lead')).toEqual(['web:lead:/p/shop-app,/p/shop-site', 'docs:lead:'])
+  expect(ids('site')).toEqual(['web:-:/p/shop-site'])
+  expect(ids('coder')).toEqual(['web:-:/p/shop-app,/p/shop-site'])
+  expect(ids('nothing')).toEqual([])
+})
+
+test('a coder never wears its captain\'s colour family', () => {
+  const kin: Record<string, string[]> = { sky: ['sky', 'steel', 'peri'], sage: ['sage', 'mint'], butter: ['butter', 'sand'], rose: ['rose'] }
+  for (const [captain, family] of Object.entries(kin))
+    for (const p of ['/p/app', '/p/site', '/p/api', '/p/docs', '/p/web', '/p/cli', '/p/a', '/p/b', '/p/c', '/p/d']) {
+      const look = coderCritter(p, captain as 'sky')
+      expect(family).not.toContain(look.tint)
+      // Only the colour changes.
+      expect({ ...look, tint: 'x' }).toEqual({ ...coderCritter(p), tint: 'x' })
+    }
+  // Outside the family, it keeps its own colour.
+  const own = coderCritter('/p/app').tint
+  const other = (['rose', 'lilac', 'olive'] as const).find((t) => t !== own)!
+  expect(coderCritter('/p/app', other).tint).toBe(own)
 })

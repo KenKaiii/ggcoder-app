@@ -8,6 +8,8 @@ final class SceneDelegate: NitroUISceneDelegate {
   private func deliver(_ url: URL) {
     guard url.scheme?.lowercased() == "ggcoder" else { return }
     UserDefaults.standard.set(url.absoluteString, forKey: "gg.pendingURL")
+    // When it arrived: a link left unread (nothing was listening) goes stale instead of acting later.
+    UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "gg.pendingURLAt")
     NotificationCenter.default.post(name: Notification.Name("GGOpenURL"), object: url.absoluteString)
   }
 

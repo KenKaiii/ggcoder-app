@@ -16,6 +16,10 @@ export interface Palette {
   wash: string
   /** Selected rows. */
   washStrong: string
+  /** The faintest fill: an output box, a quiet chip. */
+  washSoft: string
+  /** A recessed well: a numbered list's badge. */
+  well: string
   hairline: string
   /** A visible edge for outlines: the prompt box, chips and rows. */
   border: string
@@ -31,6 +35,8 @@ export interface Palette {
   heat: string
   onHeat: string
   error: string
+  /** Cautions: a guard that blocked, a soft failure. */
+  warning: string
   success: string
   /** Fills that must be solid (contrast checks composite the washes over glass). */
   backdrop: string
@@ -44,6 +50,8 @@ export const palettes: Readonly<Record<ThemeName, Palette>> = {
     raised: '#2a2b2f',
     wash: 'rgba(223, 229, 235, 0.08)',
     washStrong: 'rgba(223, 229, 235, 0.1)',
+    washSoft: 'rgba(223, 229, 235, 0.06)',
+    well: 'rgba(0, 0, 0, 0.2)',
     hairline: 'rgba(223, 229, 235, 0.08)',
     border: 'rgba(223, 229, 235, 0.2)',
     codeBg: 'rgba(0, 0, 0, 0.22)',
@@ -56,6 +64,7 @@ export const palettes: Readonly<Record<ThemeName, Palette>> = {
     heat: '#ff7a59',
     onHeat: '#14161a',
     error: '#ff7d70',
+    warning: '#f0c75e',
     success: '#7fdc95',
     backdrop: '#16171c',
   },
@@ -66,6 +75,8 @@ export const palettes: Readonly<Record<ThemeName, Palette>> = {
     raised: '#f8f9fa',
     wash: 'rgba(10, 20, 40, 0.06)',
     washStrong: 'rgba(10, 20, 40, 0.09)',
+    washSoft: 'rgba(10, 20, 40, 0.05)',
+    well: 'rgba(10, 20, 40, 0.05)',
     hairline: 'rgba(10, 20, 40, 0.1)',
     border: 'rgba(10, 20, 40, 0.2)',
     codeBg: 'rgba(10, 20, 40, 0.05)',
@@ -79,6 +90,7 @@ export const palettes: Readonly<Record<ThemeName, Palette>> = {
     heat: '#b23a1c',
     onHeat: '#ffffff',
     error: '#b8241a',
+    warning: '#855400',
     success: '#1a6c33',
     backdrop: '#e9ecef',
   },
@@ -133,6 +145,8 @@ export const type = {
   read: 15,
   title: 16,
   large: 20,
+  /** Code blocks and tool output (Studio.css --code-size). */
+  code: 13,
   /** Line heights as multiples of the size. */
   readLeading: 1.45,
   controlLeading: 1.3,
@@ -140,7 +154,7 @@ export const type = {
 
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24, gutter: 16, row: 44 } as const
 
-export const radius = { bubble: 18, composer: 22, panel: 14, control: 10, pill: 999 } as const
+export const radius = { bubble: 18, composer: 18, panel: 14, control: 10, key: 8, code: 8, inline: 4, pill: 999 } as const
 
 export const motion = {
   fastMs: 150,

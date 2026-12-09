@@ -49,8 +49,8 @@ export function Diagram({ diagram: d, background }: { diagram: DiagramData; back
   return (
     <View ref={host} layout={{ gap: t.space.sm }}>
       <AccessibleView isElement role="image" label={`${name}, ${d.count} ${unit}`}>
-        <ScrollView showsHorizontalScrollIndicator={false} layout={{ flex: 0 }}>
-          <ScrollViewContent layout={{ flexDirection: 'row', ...(fits ? { justifyContent: 'center', minWidth: room } : {}) }}>
+        <ScrollView showsHorizontalScrollIndicator={false} layout={{ flex: 0, flexDirection: 'row' }}>
+          <ScrollViewContent layout={{ flexDirection: 'row', width: Math.max(Math.ceil(d.cols * ADVANCE * size), fits ? room : 0), ...(fits ? { justifyContent: 'center' } : {}) }}>
             <RichTextView runs={runs} fontSize={size} lineHeightMultiple={ROW} monoFont={t.mono} color={t.c.textSecondary} codeBackground="rgba(0,0,0,0)" selectable={false} />
           </ScrollViewContent>
         </ScrollView>

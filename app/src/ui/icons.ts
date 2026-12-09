@@ -22,6 +22,18 @@ import phone from '../assets/icons/solar/phone.svg'
 import monitor from '../assets/icons/solar/monitor.svg'
 import terminal from '../assets/icons/solar/terminal.svg'
 import play from '../assets/icons/solar/play.svg'
+import add from '../assets/icons/solar/add.svg'
+import cross from '../assets/icons/solar/cross.svg'
+import skill from '../assets/icons/solar/skill.svg'
+import download from '../assets/icons/solar/download.svg'
+import list from '../assets/icons/solar/list.svg'
+import warn from '../assets/icons/solar/warn.svg'
+import server from '../assets/icons/solar/server.svg'
+import tick from '../assets/icons/solar/tick.svg'
+import branch from '../assets/icons/solar/branch.svg'
+import wrap from '../assets/icons/solar/wrap.svg'
+import back from '../assets/icons/solar/back.svg'
+import find from '../assets/icons/solar/find.svg'
 
 /** Solar Icons by 480 Design (CC BY 4.0, assets/icons/solar/LICENSE), as on the desktop; tinted by the theme. The ring marks are the status glyph. */
 export const icons = {
@@ -47,6 +59,18 @@ export const icons = {
   monitor,
   terminal,
   play,
+  add,
+  cross,
+  skill,
+  download,
+  list,
+  warn,
+  server,
+  tick,
+  branch,
+  wrap,
+  back,
+  find,
   ring,
   ringHead,
 }

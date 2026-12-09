@@ -7,6 +7,9 @@ import {
 } from 'nitro-ui-renderer'
 import type { FontAsset } from 'nitro-ui-renderer'
 import { Accessible } from './Accessible.nitro'
+import { DotCanvas } from './DotCanvas.nitro'
+import { Frost } from './Frost.nitro'
+import { Glass } from './Glass.nitro'
 import { KeyboardDock } from './KeyboardDock.nitro'
 import { RichText } from './RichText.nitro'
 import { WebPage } from './WebPage.nitro'
@@ -24,6 +27,9 @@ export interface RichTextProps extends Omit<SharedViewProps, 'children'> {
   selectable?: boolean
   numberOfLines?: number
   onLinkPress?: (url: string) => void
+  /** Added text wipes in word by word and cools from `heatColor`. */
+  ink?: boolean
+  heatColor?: ColorValue
 }
 
 export interface WebPageProps extends Omit<SharedViewProps, 'children'> {
@@ -32,8 +38,25 @@ export interface WebPageProps extends Omit<SharedViewProps, 'children'> {
   onContentHeight?: (height: number) => void
 }
 
+export interface DotCanvasProps extends Omit<SharedViewProps, 'children'> {
+  dots: number[]
+}
+
 export interface KeyboardDockProps extends SharedViewProps {
   gap?: number
+  /** The list beside it runs underneath: it is inset by the dock's height, so its last rows rest above the dock. */
+  under?: boolean
+}
+
+export interface GlassProps extends Omit<SharedViewProps, 'children'> {
+  dark: boolean
+  /** Corner radius; leave out for a capsule. */
+  radius?: number
+}
+
+export interface FrostProps extends Omit<SharedViewProps, 'children'> {
+  tint: ColorValue
+  edge: 'top' | 'bottom'
 }
 
 export interface AccessibleProps extends SharedViewProps {
@@ -56,6 +79,9 @@ declare module 'nitro-ui-renderer' {
     GGAccessible: { view: Accessible; props: AccessibleProps }
     GGKeyboardDock: { view: KeyboardDock; props: KeyboardDockProps }
     GGWebPage: { view: WebPage; props: WebPageProps }
+    GGDotCanvas: { view: DotCanvas; props: DotCanvasProps }
+    GGFrost: { view: Frost; props: FrostProps }
+    GGGlass: { view: Glass; props: GlassProps }
   }
 }
 
@@ -72,6 +98,8 @@ export const RichTextView = registerView('GGRichText', () => new RichText(), {
   selectable: (v, s) => { v.selectable = s ?? true },
   numberOfLines: (v, n) => { v.numberOfLines = n ?? 0 },
   onLinkPress: (v, cb) => { v.onLinkPress = cb },
+  ink: (v, on) => { v.ink = on ?? false },
+  heatColor: (v, c) => { v.heatColor = c === undefined ? 0 : processColor(c) },
 })
 
 /** A container with a label, role and state for VoiceOver and TalkBack. */
@@ -94,6 +122,7 @@ export const AccessibleView = registerView('GGAccessible', () => new Accessible(
 export const KeyboardDockView = registerView('GGKeyboardDock', () => new KeyboardDock(), {
   ...viewPropsSetters,
   gap: (v, g) => { v.gap = g ?? 0 },
+  under: (v, u) => { v.under = u ?? false },
 })
 
 /** A static HTML page: no page JavaScript, no network, links in the browser. Reports its height. */
@@ -102,4 +131,24 @@ export const WebPageView = registerView('GGWebPage', () => new WebPage(), {
   html: (v, html) => { v.html = html },
   scrollEnabled: (v, s) => { v.scrollEnabled = s ?? false },
   onContentHeight: (v, cb) => { v.onContentHeight = cb },
+})
+
+/** A Dot face's dots, drawn natively in one pass. */
+export const DotCanvasView = registerView('GGDotCanvas', () => new DotCanvas(), {
+  ...viewPropsSetters,
+  dots: (v, d) => { v.dots = d ?? [] },
+})
+
+/** A blur of what scrolls behind a floating header or message box, growing toward the screen's edge; it adds no colour. Touches pass through. */
+export const FrostView = registerView('GGFrost', () => new Frost(), {
+  ...viewPropsSetters,
+  tint: (v, c) => { v.tint = processColor(c) },
+  edge: (v, e) => { v.fromBottom = e === 'bottom' },
+})
+
+/** The system's glass as a control's surface (Liquid Glass on iOS 26, a thin material before). A background: touches pass through. */
+export const GlassView = registerView('GGGlass', () => new Glass(), {
+  ...viewPropsSetters,
+  dark: (v, d) => { v.dark = d ?? true },
+  radius: (v, r) => { v.radius = r ?? -1 },
 })

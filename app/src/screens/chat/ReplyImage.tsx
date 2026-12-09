@@ -14,7 +14,7 @@ export const ImageReaderContext = createContext<((path: string) => Promise<strin
 /** Rasters a reply may carry inline (desktop urlTransform). */
 const INLINE = /^data:image\/(png|jpeg|gif|webp|bmp);base64,/i
 const WEB = /^https?:\/\//i
-const MAX_HEIGHT = 480
+const MAX_HEIGHT = 400
 /** Every reply has the same column; the last one measured sizes the next image at once. */
 let lastWidth = 0
 
@@ -78,7 +78,8 @@ export function ReplyImage({ src, alt }: { src: string; alt: string }) {
     const loader = dataUrlImage(url)
     const size = dataUrlSize(url) ?? { width: 4, height: 3 }
     const room = width || 320
-    let w = Math.min(room, size.width)
+    // Fills the column (desktop .md-img), up to 400pt tall.
+    let w = room
     let h = (w * size.height) / size.width
     if (h > MAX_HEIGHT) {
       h = MAX_HEIGHT
@@ -87,7 +88,7 @@ export function ReplyImage({ src, alt }: { src: string; alt: string }) {
     body = loader ? (
       <View layout={{ gap: t.space.xs }}>
         <AccessibleView isElement role="image" label={alt ? `Image: ${alt}` : `Image ${fileName(src)}`}>
-          <Image image={loader} resizeMode="contain" layout={{ width: Math.round(w), height: Math.round(h) }} style={{ cornerRadius: t.radius.control }} />
+          <Image image={loader} resizeMode="contain" layout={{ width: Math.round(w), height: Math.round(h) }} style={{ cornerRadius: t.radius.panel }} />
         </AccessibleView>
         {local && <Txt variant="caption" tone="textDim" numberOfLines={1}>{name}</Txt>}
       </View>

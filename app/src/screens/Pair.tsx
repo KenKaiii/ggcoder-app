@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { View } from 'nitro-ui-renderer'
 import { Platform } from 'nitro-ui-core'
 import { clipboard, haptic, onDeepLink, scanQR } from '../platform'
+import { DemoLink } from '../demo/demo-link'
+import { demoTarget } from '../demo/threads'
+import { DEV } from '../debug/dev'
 import { linkDeps } from '../store/boot'
 import { useStore } from '../store/context'
 import { useTheme } from '../theme'
@@ -62,7 +65,26 @@ export function PairScreen({ reason }: { reason: string | null }) {
     [store],
   )
 
-  useEffect(() => onDeepLink((url) => url.startsWith('ggcoder://pair') && pair(url)), [pair])
+  const demo = useCallback(
+    (url?: string) => {
+      active.current?.stop()
+      active.current = null
+      store.startDemo(new DemoLink())
+      const target = url ? demoTarget(url) : null
+      if (target) void store.openSession({ ...target, mode: 'code' })
+    },
+    [store],
+  )
+
+  useEffect(
+    () =>
+      onDeepLink((url) => {
+        if (url.startsWith('ggcoder://pair')) pair(url)
+        // Development builds: `xcrun simctl openurl booted ggcoder://demo` opens the demo.
+        else if (DEV && url.startsWith('ggcoder://demo')) demo(url)
+      }),
+    [pair, demo],
+  )
   useEffect(() => () => active.current?.stop(), [])
 
   const scan = async () => {
@@ -107,8 +129,9 @@ export function PairScreen({ reason }: { reason: string | null }) {
           <Button label="Cancel" onPress={cancel} />
         ) : (
           <>
-            <Button label="Scan code" kind="primary" icon="camera" onPress={() => void scan()} layout={{ height: 52 }} />
-            <Button label="Paste code" icon="paste" onPress={paste} layout={{ height: 52 }} hint="Pairs with a link you copied from your computer" />
+            <Button label="Scan code" kind="primary" icon="camera" onPress={() => void scan()} size="lg" />
+            <Button label="Paste code" icon="paste" onPress={paste} size="lg" hint="Pairs with a link you copied from your computer" />
+            {DEV && <Button label="Open the demo" kind="text" onPress={() => demo()} hint="Sample channels and threads, no computer needed (development builds)" />}
           </>
         )}
       </View>

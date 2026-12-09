@@ -1,36 +1,89 @@
 internal import UIKit
 
-/// Follows the keyboard on the native side: the lift is a layer transform, set each frame the keyboard moves.
+/// Follows the keyboard on the native side: the lift is a layer transform, animated with the keyboard's
+/// own duration and curve so Core Animation moves both in the same frames. A tap anywhere outside the
+/// dock puts the keyboard away when it belongs to an input inside the dock.
 final class KeyboardDockView: UIView {
-  var gap: CGFloat = 0 { didSet { update() } }
+  var gap: CGFloat = 0 { didSet { settle() } }
+  /// The list runs under the dock: it is inset by the dock's height too, not just the keyboard's lift.
+  var under = false {
+    didSet {
+      // The list may not be in the tree yet when this is set: cover what's there, and look again at the next layout.
+      coveredHeight = -1
+      coveredList = nil
+      cover(-lift)
+      setNeedsLayout()
+    }
+  }
 
   private let marker = UIView()
-  private var displayLink: CADisplayLink?
   private var lift: CGFloat = 0
-  private var keyboardActive = false
+  private var generation = 0
+  private var coveredHeight: CGFloat = -1
+  private weak var coveredList: UICollectionView?
+  // On the window, beside every other gesture: it never waits for one (a selectable text view's
+  // double tap, say) to fail, and it cancels nothing, so the tap still reaches what's under it.
+  private lazy var outsideTap: UITapGestureRecognizer = {
+    let tap = UITapGestureRecognizer(target: self, action: #selector(tappedOutside))
+    tap.cancelsTouchesInView = false
+    tap.delaysTouchesEnded = false
+    tap.delegate = outsideTapRules
+    return tap
+  }()
+  private lazy var outsideTapRules = OutsideTapRules(dock: self)
+  private weak var list: UICollectionView?
 
   override init(frame: CGRect) {
     super.init(frame: frame)
-    let center = NotificationCenter.default
-    center.addObserver(self, selector: #selector(keyboardWillChange), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
-    center.addObserver(self, selector: #selector(keyboardDidChange), name: UIResponder.keyboardDidChangeFrameNotification, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillChange(_:)), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
   }
 
   required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
   deinit {
     NotificationCenter.default.removeObserver(self)
-    displayLink?.invalidate()
   }
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
-    guard window != nil else { return }
+    outsideTap.view?.removeGestureRecognizer(outsideTap)
+    guard let window else { return }
+    window.addGestureRecognizer(outsideTap)
     attachMarker()
-    update()
+    settle()
   }
 
-  // A zero-size view pinned to the keyboard's top edge: its presentation layer follows UIKit's keyboard animation.
+  // A taller or shorter dock (a second line, a question's card) moves the list's resting edge with it.
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    guard under else { return }
+    // A list that arrived after the dock (a session that was still opening) is covered as soon as it's found.
+    guard let list = dockedList() else {
+      coveredHeight = -1
+      return
+    }
+    guard abs(bounds.height - coveredHeight) >= 0.5 || list !== coveredList else { return }
+    coveredHeight = bounds.height
+    coveredList = list
+    cover(-lift)
+  }
+
+  fileprivate var focusedInput: UIView? { firstResponder(in: self) }
+
+  private func firstResponder(in view: UIView) -> UIView? {
+    if view.isFirstResponder { return view }
+    for child in view.subviews {
+      if let found = firstResponder(in: child) { return found }
+    }
+    return nil
+  }
+
+  @objc private func tappedOutside() {
+    _ = focusedInput?.resignFirstResponder()
+  }
+
+
+  // A zero-size view pinned to the keyboard's top edge: where the keyboard rests when nothing is animating.
   private func attachMarker() {
     guard marker.superview == nil, let root = window?.rootViewController?.view else { return }
     marker.isUserInteractionEnabled = false
@@ -46,75 +99,120 @@ final class KeyboardDockView: UIView {
     root.layoutIfNeeded()
   }
 
-  private var keyboardInset: CGFloat {
-    guard let root = marker.superview, root.window != nil else { return 0 }
-    let top = (marker.layer.presentation() ?? marker.layer).position.y
-    let bottom = root.bounds.maxY - root.safeAreaInsets.bottom
-    return max(0, bottom - top)
-  }
-
-  // The marker's model value is the keyboard's final position; it is still moving while its presentation differs.
-  private var isMoving: Bool {
-    guard let presented = marker.layer.presentation() else { return false }
-    return presented.position.y != marker.layer.position.y
-  }
-
-  fileprivate func update() {
-    let inset = keyboardInset
-    // The gap ramps in over the keyboard's first `gap` points; a step at zero would jump the composer at both ends.
+  // The gap ramps in over the keyboard's first `gap` points; a step at zero would jump the composer at both ends.
+  private func liftFor(inset: CGFloat) -> CGFloat {
     let ramp = gap > 0 ? min(1, inset / gap) : 0
-    let next = -(inset + gap * ramp)
-    guard next != lift else { return }
+    return -(inset + gap * ramp)
+  }
+
+  // Applies the resting position without animation (first layout, a new gap, a change UIKit doesn't animate).
+  private func settle() {
+    guard let root = marker.superview, root.window != nil else { return }
+    root.layoutIfNeeded()
+    let inset = max(0, root.bounds.maxY - root.safeAreaInsets.bottom - marker.frame.minY)
+    apply(liftFor(inset: inset), duration: 0, curve: 0)
+  }
+
+  // The keyboard's end frame as an inset over the safe area. An undocked keyboard doesn't reach the bottom
+  // edge; the keyboard layout guide ignores it, and so does this.
+  private func inset(forKeyboard endFrame: CGRect) -> CGFloat? {
+    guard let root = marker.superview, let window = root.window else { return nil }
+    let frame = root.convert(endFrame, from: window.screen.coordinateSpace)
+    if frame.isEmpty || frame.maxY < root.bounds.maxY - 1 { return 0 }
+    return max(0, root.bounds.maxY - root.safeAreaInsets.bottom - frame.minY)
+  }
+
+  @objc private func keyboardWillChange(_ note: Notification) {
+    let info = note.userInfo ?? [:]
+    guard let endFrame = (info[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue,
+          let inset = inset(forKeyboard: endFrame) else { return settle() }
+    let duration = (info[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue ?? 0
+    let curve = (info[UIResponder.keyboardAnimationCurveUserInfoKey] as? NSNumber)?.uintValue ?? 0
+    apply(liftFor(inset: inset), duration: duration, curve: curve)
+  }
+
+  private func apply(_ next: CGFloat, duration: TimeInterval, curve: UInt) {
+    guard next != lift || duration == 0 else { return }
     lift = next
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    layer.transform = CATransform3DMakeTranslation(0, next, 0)
-    CATransaction.commit()
-  }
-
-  fileprivate func tick() {
-    update()
-    // Keep ticking past the end of the animation until the marker is still, so the last frame is the settled one.
-    if !keyboardActive, !isMoving { stopTracking() }
-  }
-
-  @objc private func keyboardWillChange() {
-    keyboardActive = true
-    startTracking()
-  }
-
-  @objc private func keyboardDidChange() {
-    keyboardActive = false
-  }
-
-  private func startTracking() {
-    guard displayLink == nil else { return }
-    let link = CADisplayLink(target: LinkTarget(owner: self), selector: #selector(LinkTarget.tick(_:)))
-    // Match the keyboard's own rate on ProMotion; the default caps the link at 60 Hz.
-    link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
-    link.add(to: .main, forMode: .common)
-    displayLink = link
-  }
-
-  private func stopTracking() {
-    displayLink?.invalidate()
-    displayLink = nil
+    generation += 1
+    let transform = CATransform3DMakeTranslation(0, next, 0)
+    guard duration > 0 else {
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      layer.removeAnimation(forKey: "transform")
+      layer.transform = transform
+      CATransaction.commit()
+      cover(-next)
+      return
+    }
+    let current = generation
+    // The keyboard's curve (7 is UIKit's private keyboard spring) makes this the keyboard's own motion.
+    UIView.animate(withDuration: duration, delay: 0, options: [UIView.AnimationOptions(rawValue: curve << 16), .beginFromCurrentState, .allowUserInteraction]) {
+      self.layer.transform = transform
+      self.cover(-next)
+    } completion: { [weak self] finished in
+      // Lands exactly on the guide once the keyboard rests, in case its end frame was approximate.
+      guard let self, finished, self.generation == current else { return }
+      self.settle()
+    }
   }
 }
 
-// CADisplayLink retains its target, so the link goes through a proxy that holds the view weakly.
-private final class LinkTarget: NSObject {
-  private weak var owner: KeyboardDockView?
-
-  init(owner: KeyboardDockView) {
-    self.owner = owner
+extension KeyboardDockView {
+  // The list this dock sits under: the first collection view beside it, found again if it was replaced.
+  private func dockedList() -> UICollectionView? {
+    guard let parent = superview else { return nil }
+    if let list, list.window != nil, list.isDescendant(of: parent) { return list }
+    list = firstList(in: parent)
+    return list
   }
 
-  @objc func tick(_ link: CADisplayLink) {
-    guard let owner else {
-      link.invalidate()
-      return
+  private func firstList(in view: UIView) -> UICollectionView? {
+    if view === self { return nil }
+    if let found = view as? UICollectionView { return found }
+    for child in view.subviews {
+      if let found = firstList(in: child) { return found }
     }
-    owner.tick()
+    return nil
+  }
+
+  /// Insets the list under the lifted dock by the lift, so its newest rows stay above the box. A list
+  /// pinned to its newest row re-aligns as it lays out; one scrolled back slides by the change.
+  fileprivate func cover(_ lifted: CGFloat) {
+    guard let list = dockedList() else { return }
+    let amount = lifted + (under ? bounds.height : 0)
+    let old = list.contentInset.bottom
+    guard abs(amount - old) >= 0.5 else { return }
+    let maximum = max(0, list.contentSize.height - list.bounds.height + amount)
+    let target = min(maximum, max(0, list.contentOffset.y + amount - old))
+    // A smaller inset clamps the offset as it's set, and the shift would then count twice: move first.
+    if amount < old { list.contentOffset.y = target }
+    list.contentInset.bottom = amount
+    list.verticalScrollIndicatorInsets.bottom = amount
+    list.contentOffset.y = target
+    list.layoutIfNeeded()
+  }
+}
+
+/// When the outside tap counts: only while the dock's own input has the keyboard, only for touches
+/// outside the dock, and always alongside other gestures.
+private final class OutsideTapRules: NSObject, UIGestureRecognizerDelegate {
+  private weak var dock: KeyboardDockView?
+
+  init(dock: KeyboardDockView) {
+    self.dock = dock
+  }
+
+  func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    return dock?.focusedInput != nil
+  }
+
+  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    guard let dock, let view = touch.view else { return true }
+    return !view.isDescendant(of: dock)
+  }
+
+  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+    return true
   }
 }

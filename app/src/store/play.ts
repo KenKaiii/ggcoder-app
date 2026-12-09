@@ -45,21 +45,50 @@ export function coderUnread(channel: PlayChannelState, coder: PlayCoderState, re
   return requests.filter((r) => r.channelId === channel.id && rowOf(channel, r) === coder).length
 }
 
-export function leadPreview(channel: PlayChannelState, asking: boolean): string {
-  if (asking) return 'Needs you'
-  if (channel.folders.length === 0) return 'Add projects to start'
-  if (channel.reading.length > 0) return 'Reading projects…'
-  return channel.status === 'working' ? 'Working…' : 'Idle'
+/** A row's second line, and the mark in front of it: turning while it runs, `?` while it asks (PlaySidebar Preview). */
+export interface Preview {
+  text: string
+  mark?: 'run' | 'ask'
+}
+
+export function leadPreview(channel: PlayChannelState, asking: boolean): Preview {
+  if (asking) return { text: 'Needs you', mark: 'ask' }
+  if (channel.folders.length === 0) return { text: 'Add projects to start' }
+  if (channel.reading.length > 0) return { text: 'Reading projects…', mark: 'run' }
+  // A coder asking makes the channel "asking", yet the rest may still be running.
+  const running = channel.coders.filter((k) => k.status === 'working').length
+  if (running > 0) return { text: `Leading ${running} coder${running === 1 ? '' : 's'}`, mark: 'run' }
+  return channel.status === 'working' ? { text: 'Thinking', mark: 'run' } : { text: 'Idle' }
 }
 
 /** A live coder's line: its job's title, or what it's waiting on. */
-export function coderPreview(coder: PlayCoderState): string {
-  if (coder.status === 'asking') return 'Needs you'
-  if (coder.status === 'queued') return `Waiting: ${coder.title}`
-  return coder.queued > 0 ? `${coder.title} · ${coder.queued} waiting` : coder.title
+export function coderPreview(coder: PlayCoderState): Preview {
+  if (coder.status === 'asking') return { text: 'Needs you', mark: 'ask' }
+  if (coder.status === 'queued') return { text: `Waiting: ${coder.title}` }
+  return { text: coder.queued > 0 ? `${coder.title} · ${coder.queued} waiting` : coder.title, mark: 'run' }
 }
 
 export const projectCount = (n: number): string => `${n} project${n === 1 ? '' : 's'}`
+
+/** A channel as search shows it: its captain when the channel matches, and the coders that match. */
+export interface ChannelMatch {
+  channel: PlayChannelState
+  showLead: boolean
+  coders: PlayCoderState[]
+}
+
+/**
+ * Search over channels (desktop PlaySidebar): a channel matches on its name, its captain's name or
+ * "team lead", and then shows whole; otherwise each coder matches on its project or "coder".
+ */
+export function filterChannels(channels: readonly PlayChannelState[], query: string): ChannelMatch[] {
+  const q = query.trim().toLowerCase()
+  return channels.flatMap((channel) => {
+    const hit = !q || `${channel.name} ${channel.lead.name} team lead`.toLowerCase().includes(q)
+    const coders = channel.coders.filter((k) => hit || `${folderName(k.project)} coder`.toLowerCase().includes(q))
+    return hit || coders.length > 0 ? [{ channel, showLead: hit, coders }] : []
+  })
+}
 
 /** What a session says about itself: its channel, and its coder's project (null: the captain). */
 export type PlayAt = { channelId: string; project: string | null } | null | undefined
@@ -140,6 +169,11 @@ export function requestsFor(requests: readonly PlayRequest[], place: PlayTrayPla
   })
 }
 
+/** A thread's tray: its requests, less the ones already open in its own question panel (so nothing shows twice). */
+export function trayRequests(requests: readonly PlayRequest[], place: PlayTrayPlace | null, sessionId: string | null, openAskIds: readonly string[]): PlayRequest[] {
+  return requestsFor(requests, place).filter((r) => !(sessionId !== null && r.sessionId === sessionId && openAskIds.includes(r.askId)))
+}
+
 // ── Watchers (play-watch.ts) ──
 
 type WatchedChannel = Pick<PlayChannel, 'folders' | 'watch' | 'projectWatch'>
@@ -166,12 +200,32 @@ const EYES: readonly PlayCritter['eyes'][] = ['normal', 'close', 'big', 'wide']
 /** Play's colours, without the grey a teammate can wear. */
 const TINTS: readonly PlayTint[] = ['sky', 'butter', 'sage', 'sand', 'lilac', 'mint', 'peri', 'rose', 'steel', 'olive']
 
-/** A coder's face: its project's critter, fixed by its folder (as on the desktop). */
-export function coderCritter(project: string): PlayCritter {
+/** Colours close enough to pass for each other side by side. */
+const KIN: readonly (readonly PlayTint[])[] = [
+  ['sky', 'steel', 'peri'],
+  ['sage', 'mint'],
+  ['butter', 'sand'],
+]
+const kinOf = (t: PlayTint): readonly PlayTint[] => KIN.find((k) => k.includes(t)) ?? [t]
+
+/** `own`, unless it is kin to `avoid`: then the next colour that isn't, so every other critter keeps its own. */
+function unlike(own: PlayTint, avoid: PlayTint): PlayTint {
+  const kin = kinOf(avoid)
+  let i = TINTS.indexOf(own)
+  while (kin.includes(TINTS[i]!)) i = (i + 1) % TINTS.length
+  return TINTS[i]!
+}
+
+/**
+ * A coder's face: its project's critter, fixed by its folder, never in its captain's colour family (`captain`),
+ * so the two never pass for each other (CritterMark.tsx dotLookFor).
+ */
+export function coderCritter(project: string, captain?: PlayTint): PlayCritter {
   let h = 2166136261
   for (let i = 0; i < project.length; i++) h = Math.imul(h ^ project.charCodeAt(i), 16777619)
   const pick = <T>(list: readonly T[], salt: number): T => list[(Math.imul(h ^ salt, 2654435761) >>> 0) % list.length] as T
-  return { body: pick(BODIES, 1), ears: pick(EARS, 7), eyes: pick(EYES, 13), tint: pick(TINTS, 29) }
+  const own = pick(TINTS, 29)
+  return { body: pick(BODIES, 1), ears: pick(EARS, 7), eyes: pick(EYES, 13), tint: captain ? unlike(own, captain) : own }
 }
 
 /** Play's own face, before a channel opens: grey, beside the captains' tints. */
