@@ -1,7 +1,8 @@
 // A resumed conversation's transcript, rebuilt from GET /history the way the
 // desktop hydrates it (gg-app/src/agent.ts HistoryEntry).
 import { readChatError, stoppedText } from './session'
-import type { PlayBubble } from '../wire/protocol'
+import type { PlayBubble, Proof, VisualMedia } from '../wire/protocol'
+import { mergeProofRows } from './proof'
 import type { Item, PrRef } from './types'
 
 export interface HistoryEntry {
@@ -27,10 +28,15 @@ export interface HistoryEntry {
   stopped?: { source: string | null }
   prCard?: PrRef & { after?: 'ship' | 'changes' }
   toolImages?: { src: string; path?: string }[]
+  /** Recordings a browser or device call saved (same as live `videos` items). */
+  toolVideos?: VisualMedia[]
+  /** A Proof card as its proof.json stands now (same as live `proof` items). */
+  proof?: Proof
   subagentGroup?: { agentName?: string; status: 'done' | 'error'; toolUseCount: number }[]
   /** A run of tool calls between reply text (same as live `tools` items). */
   tools?: {
-    calls: { id: string; name: string; args: Record<string, unknown>; isError: boolean; result?: string; at?: number }[]
+    /** `running`: no result yet and the session is running, so the call is still going. */
+    calls: { id: string; name: string; args: Record<string, unknown>; isError: boolean; result?: string; at?: number; running?: true }[]
     /** The turn's last block: the turn's time, for "Worked for …". */
     turnMs?: number
   }
@@ -94,6 +100,8 @@ export function itemsFromHistory(entries: readonly HistoryEntry[]): Item[] {
     }
     if (e.tools?.calls.length) {
       const calls = e.tools.calls
+      // A call still going keeps its block open, as live, until its end event or the run's.
+      const going = calls.some((c) => c.running)
       items.push({
         kind: 'tools',
         id: next(),
@@ -101,19 +109,27 @@ export function itemsFromHistory(entries: readonly HistoryEntry[]): Item[] {
           toolCallId: c.id,
           name: c.name,
           args: c.args ?? {},
-          status: 'done' as const,
+          status: c.running ? ('running' as const) : ('done' as const),
           isError: c.isError === true,
           ...(c.result !== undefined ? { result: c.result } : {}),
           ...(c.at !== undefined ? { at: c.at } : {}),
         })),
         ...(calls[0]?.at !== undefined ? { startedAt: calls[0].at } : {}),
-        endedAt: calls[calls.length - 1]?.at ?? 0,
+        ...(going ? {} : { endedAt: calls[calls.length - 1]?.at ?? 0 }),
         ...(e.tools.turnMs !== undefined ? { turnMs: e.tools.turnMs } : {}),
       })
       continue
     }
     if (e.toolImages?.length) {
       items.push({ kind: 'images', id: next(), images: e.toolImages })
+      continue
+    }
+    if (e.toolVideos?.length) {
+      items.push({ kind: 'videos', id: next(), videos: e.toolVideos })
+      continue
+    }
+    if (e.proof && typeof e.proof.id === 'string') {
+      items.push({ kind: 'proof', id: next(), proof: { ...e.proof, evidence: e.proof.evidence ?? [], steps: e.proof.steps ?? [], plan: e.proof.plan ?? [] } })
       continue
     }
     if (e.subagentGroup?.length) {
@@ -162,5 +178,5 @@ export function itemsFromHistory(entries: readonly HistoryEntry[]): Item[] {
     if (e.ken) items.push({ kind: 'ken', id: next(), text: e.text })
     else items.push({ kind: 'assistant', id: next(), text: e.text, ...(e.at ? { at: e.at } : {}) })
   }
-  return items
+  return mergeProofRows(items)
 }

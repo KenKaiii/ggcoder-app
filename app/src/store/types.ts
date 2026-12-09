@@ -1,6 +1,6 @@
 // The phone's model of a session, mirroring the desktop's transcript items
 // (gg-app/src/transcript-item.ts) for what a phone shows.
-import type { PlayBubble } from '../wire/protocol'
+import type { PlayBubble, Proof, VisualMedia } from '../wire/protocol'
 
 export interface AskOption {
   label: string
@@ -113,6 +113,10 @@ export type Item =
   | { kind: 'security'; id: number; rule: string; target: string }
   | { kind: 'hook'; id: number; hook: HookKind }
   | { kind: 'images'; id: number; images: { src: string; path?: string }[] }
+  /** Recordings a browser or device call saved (annotated reels), by file path. */
+  | { kind: 'videos'; id: number; videos: VisualMedia[] }
+  /** A Proof: plan, steps, verdict and evidence; one card per Proof, updated in place. */
+  | { kind: 'proof'; id: number; proof: Proof }
   | { kind: 'generating_image'; id: number; prompt: string; toolCallId: string; startedAt: number }
   | { kind: 'plan'; id: number; reason: string }
   | { kind: 'plan_decision'; id: number; decision: 'accepted' | 'revise' | 'rejected' }
@@ -212,6 +216,10 @@ export interface SessionView {
     pendingDecision: 'accepted' | null
     /** Items after this id belong to the run going on (its tool blocks close at run_end). */
     fromId: number
+    /** Where the shown reply ends in the computer's count (each chunk's `offset` + length). */
+    replyEnd: number
+    /** The reply so far as the last `ready` had it: fills text this phone missed joining mid-reply. */
+    sofar: string
   }
 }
 
@@ -249,6 +257,8 @@ export function emptySession(sessionId: string): SessionView {
       shellRows: {},
       pendingDecision: null,
       fromId: 0,
+      replyEnd: 0,
+      sofar: '',
     },
   }
 }

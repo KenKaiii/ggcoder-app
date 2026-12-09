@@ -11,6 +11,7 @@ import { over } from '../../theme/tokens'
 import { IconButton } from '../../ui/Button'
 import { monoRuns } from '../../ui/runs'
 import { Tap } from '../../ui/Tap'
+import { contentKey, useRememberedToggle } from '../../ui/remembered'
 import { Txt } from '../../ui/Txt'
 import { Diagram } from './Diagram'
 
@@ -63,7 +64,10 @@ function Page({ html, cacheKey }: { html: string; cacheKey: string }) {
 export function Preview({ lang, source, body }: { lang: string; source: string; body: PreviewBody }) {
   const t = useTheme()
   const failed = body.kind === 'failed'
-  const [view, setView] = useState<'preview' | 'code'>(failed ? 'code' : 'preview')
+  // A diagram's Code tab stays chosen when its row comes back (desktop MermaidBlock).
+  const [showCode, setShowCode] = useRememberedToggle(body.kind === 'diagram' ? contentKey('mermaid', source) : null, failed)
+  const view: 'preview' | 'code' = failed || showCode ? 'code' : 'preview'
+  const setView = (id: 'preview' | 'code') => setShowCode(id === 'code')
   const host = useRef<ViewRef>(null)
   const [width, setWidth] = useState(lastWidth)
   const surface = over(t.c.codeBg, t.c.glass)

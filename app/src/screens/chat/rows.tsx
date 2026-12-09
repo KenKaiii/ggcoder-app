@@ -3,8 +3,8 @@ import { Image, ScrollView, ScrollViewContent, View } from 'nitro-ui-renderer'
 import { AccessibleView, RichTextView } from 'app-ggtext'
 import { heatSpans } from '../../markdown/heat'
 import { useReducedMotion } from '../../store/prefs'
-import { summarizeTools, toolTarget, toolVerb, workedFor } from '../../store/tool-summary'
-import type { Item, SubAgentLine, ToolsItem } from '../../store/types'
+import { summarizeTools, toolKind, toolTarget, toolVerb, workedFor } from '../../store/tool-summary'
+import type { Item, SubAgentLine, ToolRow, ToolsItem } from '../../store/types'
 import { useTheme } from '../../theme'
 import { over, type PlayTintName } from '../../theme/tokens'
 import type { PlayBubble, PlayCritter } from '../../wire/protocol'
@@ -14,8 +14,11 @@ import { Glyph } from '../../ui/Glyph'
 import { Icon } from '../../ui/Icon'
 import { Tap } from '../../ui/Tap'
 import { monoRuns, toTextRuns } from '../../ui/runs'
+import { Button } from '../../ui/Button'
 import { Txt } from '../../ui/Txt'
+import { contentKey, rememberChoice, rememberedChoice, useRememberedToggle } from '../../ui/remembered'
 import { Markdown } from './Markdown'
+import { ProofCard, VideoCard } from './ProofCard'
 
 function Thumbs({ images, align = 'flex-start' }: { images: { src: string; path?: string }[]; align?: 'flex-start' | 'flex-end' }) {
   const t = useTheme()
@@ -88,10 +91,10 @@ function PlayAgentRow({ face, continues, children, foot }: { face: PlayFace; con
 /** The "Reply from app:" line the captain's prompt carries: the mark says it instead. */
 const REPLY_PREFIX = /^Reply from [^\n]*:[ \t]*\n+/
 
-/** A message someone else sent into this thread (a job, a notice, a coder's reply): "Message from [face] Pip", then theirs. */
+/** A message someone else sent into this thread (a job, a notice, a coder's reply): "Message from [face] Pip ›", closed until opened. */
 function PlayFromMark({ play, text, skin }: { play: PlayBubble; text: string; skin: PlaySkin | null }) {
   const t = useTheme()
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useRememberedToggle(contentKey(`play-${play.kind === 'reply' ? 'reply' : 'message'}:${play.from}`, text), false)
   const face: PlayFace = { name: play.from, critter: skin?.faces[play.from] ?? GREY }
   const body = play.kind === 'reply' ? text.replace(REPLY_PREFIX, '') : (play.title ?? text)
   const openCoder = skin?.onOpenCoder
@@ -127,10 +130,75 @@ function PlayFromMark({ play, text, skin }: { play: PlayBubble; text: string; sk
 
 // ── tool blocks (gg-app/src/ToolActivity.tsx) ──
 
+/** Output lines a row shows before "Show all N lines". */
+export const TOOL_OUTPUT_PREVIEW_LINES = 12
+
+/** What a call ran and gave back (desktop ToolOutput): the command, then its output's head until asked. */
+function ToolOutput({ row }: { row: ToolRow }) {
+  const t = useTheme()
+  const [all, setAll] = useState(false)
+  const call = toolKind(row.name) === 'command' && typeof row.args.command === 'string' ? `$ ${row.args.command}` : null
+  const result = row.result?.replace(/\s+$/, '') ?? ''
+  const lines = result ? result.split('\n') : []
+  const capped = !all && lines.length > TOOL_OUTPUT_PREVIEW_LINES
+  const shown = capped ? lines.slice(0, TOOL_OUTPUT_PREVIEW_LINES).join('\n') : result
+  const text = [call, row.status === 'running' ? null : shown].filter(Boolean).join('\n')
+  return (
+    <View layout={{ gap: t.space.xs, marginLeft: t.space.xl }}>
+      {text ? (
+        <ScrollView showsHorizontalScrollIndicator={false} layout={{ flex: 0 }} style={{ background: over(t.c.codeBg, t.c.glass), cornerRadius: t.radius.control }}>
+          <ScrollViewContent layout={{ flexDirection: 'row', padding: t.space.md }}>
+            <RichTextView
+              runs={monoRuns([...(call ? [{ text: call + (row.status !== 'running' && shown ? '\n' : ''), color: t.c.textSecondary }] : []), ...(row.status !== 'running' && shown ? [{ text: shown, color: row.isError ? t.c.error : t.c.textDim }] : [])])}
+              fontSize={t.type.caption + 1}
+              lineHeightMultiple={1.35}
+              monoFont={t.mono}
+              codeBackground="rgba(0,0,0,0)"
+            />
+          </ScrollViewContent>
+        </ScrollView>
+      ) : null}
+      {row.status === 'running' ? <Txt variant="caption" tone="textDim">Still running…</Txt> : !result ? <Txt variant="caption" tone="textDim">No output</Txt> : null}
+      {capped && <Button label={`Show all ${lines.length} lines`} kind="text" onPress={() => setAll(true)} layout={{ alignSelf: 'flex-start' }} />}
+    </View>
+  )
+}
+
+/** One call in an open block: its verb and target; tapping it shows what it ran and gave back. */
+function ToolRowView({ row }: { row: ToolRow }) {
+  const t = useTheme()
+  const [open, setOpen] = useRememberedToggle(`tool-row:${row.toolCallId}`, false)
+  const target = toolTarget(row.name, row.args)
+  const state = row.status === 'running' ? 'running' : row.isError ? 'failed' : 'done'
+  return (
+    <View layout={{ gap: t.space.xs }}>
+      <Tap
+        onPress={() => setOpen(!open)}
+        label={`${toolVerb(row.name)}${target ? ` ${target}` : ''}${state === 'failed' ? ', failed' : state === 'running' ? ', running' : ''}`}
+        hint={open ? 'Hides its output' : 'Shows its output'}
+        expanded={open}
+        layout={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center', paddingLeft: t.space.xs, minHeight: 32 }}
+      >
+        <Glyph status={state === 'running' ? 'run' : state === 'failed' ? 'bad' : 'ok'} size={14} />
+        <Txt variant="caption" tone="textSecondary">{toolVerb(row.name)}</Txt>
+        {target ? <Txt variant="caption" tone="textDim" mono numberOfLines={1} layout={{ flex: 1 }}>{target}</Txt> : <View layout={{ flex: 1 }} />}
+        {state === 'failed' && <Txt variant="caption" tone="error">failed</Txt>}
+      </Tap>
+      {open && <ToolOutput row={row} />}
+    </View>
+  )
+}
+
 /** A run of tool calls: a one-line summary that opens onto each call. Live, only the newest is open. */
 export function ToolBlock({ item, latest }: { item: ToolsItem; latest: boolean }) {
   const t = useTheme()
-  const [choice, setChoice] = useState<boolean | undefined>(undefined)
+  // A block's open/fold choice, by its first call: it outlives the row being recycled.
+  const key = `tools:${item.tools[0]?.toolCallId || `block-${item.id}`}`
+  const [choice, setChoiceState] = useState<boolean | undefined>(() => rememberedChoice(key))
+  const setChoice = (next: boolean) => {
+    rememberChoice(key, next)
+    setChoiceState(next)
+  }
   const live = item.endedAt === undefined
   const open = choice ?? (live && latest)
   const running = item.tools.some((r) => r.status === 'running')
@@ -141,17 +209,7 @@ export function ToolBlock({ item, latest }: { item: ToolsItem; latest: boolean }
         {live && running ? <Glyph status="run" /> : <View layout={{ width: 16, alignItems: 'center' }}><Icon name={open ? 'chevronDown' : 'chevronRight'} size={14} tone="textDim" /></View>}
         <Txt variant="meta" tone="textSecondary" numberOfLines={1} layout={{ flex: 1 }}>{summary}</Txt>
       </Tap>
-      {open &&
-        item.tools.map((r) => {
-          const target = toolTarget(r.name, r.args)
-          return (
-            <View key={r.toolCallId} layout={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center', paddingLeft: t.space.xs }}>
-              <Glyph status={r.status === 'running' ? 'run' : r.isError ? 'bad' : 'ok'} size={14} />
-              <Txt variant="caption" tone="textSecondary">{toolVerb(r.name)}</Txt>
-              {target ? <Txt variant="caption" tone="textDim" mono numberOfLines={1} layout={{ flex: 1 }}>{target}</Txt> : <View layout={{ flex: 1 }} />}
-            </View>
-          )
-        })}
+      {open && item.tools.map((r) => <ToolRowView key={r.toolCallId} row={r} />)}
     </View>
   )
 }
@@ -302,6 +360,16 @@ export const ItemRow = memo(function ItemRow({ item, slots }: { item: Item; slot
       return <Line status="run" text={HOOK_TEXT[item.hook] ?? 'A critter stepped in'} />
     case 'images':
       return <Thumbs images={item.images} />
+    case 'videos':
+      return (
+        <View layout={{ gap: t.space.sm }}>
+          {item.videos.map((v) => (
+            <VideoCard key={v.path} video={v} />
+          ))}
+        </View>
+      )
+    case 'proof':
+      return <ProofCard proof={item.proof} />
     case 'generating_image':
       return <Line status="run" text={`Generating an image: ${item.prompt}`} />
     case 'plan':

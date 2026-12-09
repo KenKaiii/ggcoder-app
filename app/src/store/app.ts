@@ -369,7 +369,7 @@ export class AppStore {
   async send(key: string, text: string, attachments: Attachment[] = [], meta?: Record<string, unknown>): Promise<void> {
     const images = attachments.filter((a) => a.kind === 'image').map((a) => `data:${a.mediaType};base64,${a.data}`)
     const chips = attachments.filter((a) => a.kind !== 'image').map((a) => ({ kind: a.kind === 'video' ? ('video' as const) : ('file' as const), name: a.name }))
-    this.view(key, (v) => addUserMessage(v, { text, images, attachments: chips }, this.now()))
+    this.view(key, (v) => addUserMessage(v, { text, images, attachments: chips, ...(meta?.kenSent === true ? { kenSent: true } : {}) }, this.now()))
     await this.callIn(key, 'POST', '/prompt', { text, attachments, ...(meta ? { meta } : {}) }, 60_000)
   }
 

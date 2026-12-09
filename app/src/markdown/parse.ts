@@ -1,5 +1,6 @@
 // Markdown to blocks of styled runs, for GGText. Covers what agents write:
-// headings, paragraphs, lists, quotes, fenced code, rules, tables and images.
+// headings, paragraphs, lists, quotes, fenced code, rules, tables, images and math.
+import { dollarEnd, mathClose, texToText } from './tex'
 
 export interface Run {
   text: string
@@ -15,19 +16,33 @@ export type Block =
   | { type: 'heading'; level: number; runs: Run[] }
   | { type: 'item'; ordered: boolean; marker: string; depth: number; task?: boolean; done?: boolean; runs: Run[] }
   | { type: 'quote'; runs: Run[] }
-  /** `inItem`: indented under a list item, so the list carries on past it. */
-  | { type: 'code'; lang: string; text: string; open: boolean; inItem?: true }
+  /** `inItem`: indented under a list item, so the list carries on past it. `filename`: from the fence's info (```ts title=app.ts). */
+  | { type: 'code'; lang: string; text: string; open: boolean; inItem?: true; filename?: string }
+  /** A formula on its own (`$$…$$`, `\[…\]`): `text` is null when the phone can't read the TeX. */
+  | { type: 'math'; tex: string; text: string | null }
   | { type: 'image'; alt: string; src: string }
   | { type: 'rule' }
   | { type: 'table'; rows: string[][] }
 
-const FENCE = /^(\s*)(`{3,}|~{3,})\s*([\w+#.-]*)\s*$/
+const FENCE = /^(\s*)(`{3,}|~{3,})\s*([\w+#.-]*)(?:[ \t]+([^`]*?))?\s*$/
+/** A block that is only `$$…$$` or `\[…\]`, both delimiters present: a finished formula. */
+const WHOLE_MATH = /^\s*(\$\$|\\\[)([\s\S]*?)(\$\$|\\\])\s*$/
 const IMAGE = /!\[([^\]\n]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/
 const RULE = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/
 const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/
 const QUOTE = /^\s{0,3}>\s?(.*)$/
 const TABLE_SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
+
+/** A code fence's filename from its info after the language (desktop fenceFilename). */
+export function fenceFilename(meta: string | undefined): string | undefined {
+  if (!meta) return undefined
+  const name = meta
+    .trim()
+    .replace(/^(?:title|file(?:name)?)=/i, '')
+    .replace(/^(["'])(.*)\1$/, '$2')
+  return name || undefined
+}
 
 const splitRow = (line: string): string[] =>
   line
@@ -77,8 +92,29 @@ export function parseBlocks(src: string): Block[] {
         }
         body.push(l.replace(outdent, ''))
       }
-      blocks.push({ type: 'code', lang: fence[3] ?? '', text: body.join('\n'), open: !closed, ...(inItem ? { inItem: true as const } : {}) })
+      const filename = fenceFilename(fence[4])
+      blocks.push({ type: 'code', lang: fence[3] ?? '', text: body.join('\n'), open: !closed, ...(inItem ? { inItem: true as const } : {}), ...(filename ? { filename } : {}) })
       continue
+    }
+    // A formula on lines of its own: `$$…$$` or `\[…\]`, once its closing delimiter has arrived.
+    if (para.length === 0 && /^\s*(\$\$|\\\[)/.test(line)) {
+      const close = /^\s*\$\$/.test(line) ? '$$' : '\\]'
+      let end = -1
+      for (let j = i; j < lines.length && j < i + 200; j++) {
+        const from = j === i ? line.indexOf(close === '$$' ? '$$' : '\\[') + 2 : 0
+        if (lines[j]!.indexOf(close, from) !== -1) {
+          end = j
+          break
+        }
+        if (j > i && !lines[j]!.trim()) break
+      }
+      const whole = end === -1 ? null : WHOLE_MATH.exec(lines.slice(i, end + 1).join('\n'))
+      if (whole && whole[2]!.trim() && (whole[1] === '$$') === (whole[3] === '$$')) {
+        const tex = whole[2]!.trim()
+        blocks.push({ type: 'math', tex, text: texToText(tex) })
+        i = end
+        continue
+      }
     }
     if (!line.trim()) {
       flush()
@@ -190,9 +226,46 @@ export function parseInline(src: string): Run[] {
   // Which emphasis markers have a partner later, so a lone `*` stays literal.
   const closes = (marker: string, from: number) => src.indexOf(marker, from) !== -1
 
+  // Math as Unicode; TeX the phone can't read stays as written, as code (desktop MathFormula).
+  const math = (tex: string, raw: string) => {
+    flushBuf()
+    const text = texToText(tex)
+    emit(text ?? raw, text === null ? { code: true } : {})
+  }
+
   for (let i = 0; i < src.length; ) {
     const ch = src[i]!
     const rest = src.slice(i)
+    if (ch === '\\' && (src[i + 1] === '(' || src[i + 1] === '[')) {
+      const close = src[i + 1] === '(' ? '\\)' : '\\]'
+      const end = mathClose(src, i + 2, close)
+      const tex = end === -1 ? '' : src.slice(i + 2, end).trim()
+      if (tex) {
+        math(tex, src.slice(i, end + 2))
+        i = end + 2
+        continue
+      }
+    }
+    if (ch === '$') {
+      if (src[i + 1] === '$') {
+        const end = mathClose(src, i + 2, '$$')
+        const tex = end === -1 ? '' : src.slice(i + 2, end).trim()
+        if (tex) {
+          math(tex, `$$${tex}$$`)
+          i = end + 2
+          continue
+        }
+        buf += '$$'
+        i += 2
+        continue
+      }
+      const end = dollarEnd(src, i + 1)
+      if (end !== -1) {
+        math(src.slice(i + 1, end), src.slice(i, end + 1))
+        i = end + 1
+        continue
+      }
+    }
     if (ch === '\\' && i + 1 < src.length && /[\\`*_~[\]()#>|!-]/.test(src[i + 1]!)) {
       buf += src[i + 1]
       i += 2

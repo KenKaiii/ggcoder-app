@@ -104,3 +104,45 @@ describe('blocks', () => {
     expect(parseBlocks('text\n---').map((x) => x.type)).toEqual(['paragraph'])
   })
 })
+
+describe('math', () => {
+  test('inline $…$ and \\(…\\) read as text, before emphasis can take their underscores', () => {
+    expect(runsText(parseInline('so $a_1 + b_1$ holds'))).toBe('so a₁ + b₁ holds')
+    expect(runsText(parseInline('and \\(x^2\\) too'))).toBe('and x² too')
+  })
+
+  test('prices are not math', () => {
+    expect(parseInline('costs $5 and $10')).toEqual([{ text: 'costs $5 and $10' }])
+  })
+
+  test("TeX the phone can't read stays as written, as code", () => {
+    expect(parseInline('see $\\weird{x}$')).toEqual([{ text: 'see ' }, { text: '$\\weird{x}$', code: true }])
+  })
+
+  test('$$…$$ and \\[…\\] on their own lines are formula blocks, across lines too', () => {
+    expect(parseBlocks('$$E=mc^2$$')).toEqual([{ type: 'math', tex: 'E=mc^2', text: 'E = mc²' }])
+    expect(parseBlocks('Before\n\n\\[\n\\frac{1}{2}\n\\]\n\nAfter')).toEqual([
+      { type: 'paragraph', runs: [{ text: 'Before' }] },
+      { type: 'math', tex: '\\frac{1}{2}', text: '1/2' },
+      { type: 'paragraph', runs: [{ text: 'After' }] },
+    ])
+  })
+
+  test('an unclosed $$ (still streaming) stays text', () => {
+    expect(parseBlocks('$$\nx^2')[0]?.type).toBe('paragraph')
+  })
+})
+
+describe('fence info', () => {
+  test('a filename after the language labels the block; the fence still parses', () => {
+    expect(parseBlocks('```ts title="app.ts"\nlet a = 1\n```')).toEqual([{ type: 'code', lang: 'ts', text: 'let a = 1', open: false, filename: 'app.ts' }])
+    expect(parseBlocks('```py main.py\nprint(1)\n```')[0]).toMatchObject({ lang: 'py', filename: 'main.py' })
+  })
+})
+
+describe('prompt fences', () => {
+  test("Ken's ```prompt stays a fence (the card), open until it closes", () => {
+    expect(parseBlocks('```prompt\nAdd a test\n```')[0]).toMatchObject({ type: 'code', lang: 'prompt', text: 'Add a test', open: false })
+    expect(parseBlocks('```prompt\nAdd a')[0]).toMatchObject({ lang: 'prompt', open: true })
+  })
+})

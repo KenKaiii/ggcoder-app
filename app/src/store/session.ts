@@ -14,6 +14,7 @@ import type {
   ToolRow,
 } from './types'
 import type { PlayBubble } from '../wire/protocol'
+import { proofFromDetails, upsertProof, videosFromDetails } from './proof'
 import { inToolBlock } from './tool-summary'
 
 export interface SessionEvent {
@@ -30,6 +31,15 @@ const LIVE_TOOL_CAP = 40
 const SUBAGENT_ACTIVITY_CAP = 12
 /** A tool's output kept on its row; the row shows less. */
 const TOOL_RESULT_CAP = 4000
+
+/**
+ * The part of a reply between `from` and `to` (the computer's count) that this phone never got,
+ * from the reply so far as `ready` had it. Only a chunk landing right where that copy ends
+ * continues it; anything else is another reply, and nothing is filled.
+ */
+export function missedText(sofar: string, from: number, to: number): string {
+  return sofar.length === to && from < to ? sofar.slice(from, to) : ''
+}
 
 /** A started tool call joins the open tool block, or starts one after text or any other row (useAgentEvents withToolStart). */
 export function withToolStart(prev: Item[], row: ToolRow, id: number): Item[] {
@@ -382,6 +392,22 @@ export function reduceSession(prev: SessionView, e: SessionEvent, now: number): 
         s.liveTools = []
         s.thinkingSince = null
       }
+      run.sofar = str(d.streamingReply)
+      // What the phone missed before it joined: a pre-final hook already armed (its draft stays held).
+      if (s.running && Array.isArray(d.armedHooks)) {
+        run.armed = (d.armedHooks as unknown[]).filter((k): k is HookKind => k === 'ideal' || k === 'verification')
+        if (run.armed.length === 0) draft.releaseHeld(now)
+      }
+      // ...and a compaction already under way, or one that finished while the stream was down.
+      if (d.compacting === true && run.compactionId === null) {
+        const id = draft.nextId()
+        run.compactionId = id
+        draft.push({ kind: 'compaction', id, status: 'running' })
+      } else if (d.compacting === false && run.compactionId !== null) {
+        const id = run.compactionId
+        run.compactionId = null
+        draft.map((it) => (it.kind === 'compaction' && it.id === id ? { ...it, status: 'done' } : it))
+      }
       if (Array.isArray(d.openAsks)) {
         // Close cards this daemon can't answer any more; show ones it still waits on.
         const open = new Set((d.openAsks as unknown[]).filter((x): x is string => typeof x === 'string'))
@@ -435,9 +461,15 @@ export function reduceSession(prev: SessionView, e: SessionEvent, now: number): 
         run.turnEnded = false
         draft.endStreamingText()
       }
+      const offset = num(d.offset)
+      if (run.streamingId === null && run.held === '') run.replyEnd = 0
+      // Joined mid-reply (or the stream dropped): put back what this phone missed, from `ready`'s copy.
+      const missed = offset !== undefined && chunk !== '' && offset > run.replyEnd ? missedText(run.sofar, run.replyEnd, offset) : ''
+      if (offset !== undefined) run.replyEnd = offset + chunk.length
+      run.sofar = ''
       // Under an armed pre-final hook the reply is held: the hook may replace it.
-      if (run.armed.length > 0) run.held += chunk
-      else draft.appendAssistant(chunk, now)
+      if (run.armed.length > 0) run.held += missed + chunk
+      else draft.appendAssistant(missed + chunk, now)
       break
     }
     case 'server_tool_call':
@@ -545,6 +577,18 @@ export function reduceSession(prev: SessionView, e: SessionEvent, now: number): 
           id: draft.nextId(),
           images: previews.map((p) => ({ src: `data:${p.mediaType};base64,${p.base64}`, ...(p.path ? { path: p.path } : {}) })),
         })
+      }
+      // Recordings (browser/device record → stop) show as their own cards.
+      const videos = videosFromDetails(details)
+      if (videos.length > 0) {
+        draft.endStreamingText()
+        draft.push({ kind: 'videos', id: draft.nextId(), videos })
+      }
+      // A Proof keeps one card that moves from plan to verdict.
+      const proof = proofFromDetails(details)
+      if (proof) {
+        draft.endStreamingText()
+        s.items = upsertProof(draft.items, proof, () => draft.nextId())
       }
       break
     }
@@ -801,6 +845,8 @@ export function reduceSession(prev: SessionView, e: SessionEvent, now: number): 
       run.ackedQueue = {}
       run.armed = []
       run.held = ''
+      run.replyEnd = 0
+      run.sofar = ''
       run.streamingId = null
       run.subagentGroupId = null
       {
@@ -887,7 +933,7 @@ export function reduceSession(prev: SessionView, e: SessionEvent, now: number): 
 /** The user's message, shown at once; `queued` while a run is working. */
 export function addUserMessage(
   prev: SessionView,
-  input: { text: string; images?: string[]; attachments?: { kind: 'file' | 'video'; name: string }[] },
+  input: { text: string; images?: string[]; attachments?: { kind: 'file' | 'video'; name: string }[]; kenSent?: boolean },
   now: number,
 ): SessionView {
   const draft = new Draft(prev)
@@ -898,6 +944,7 @@ export function addUserMessage(
     at: now,
     ...(input.images?.length ? { images: input.images } : {}),
     ...(input.attachments?.length ? { attachments: input.attachments } : {}),
+    ...(input.kenSent ? { kenSent: true } : {}),
     ...(prev.running ? { queued: true } : {}),
   })
   return draft.s

@@ -17,6 +17,11 @@ import settings from '../assets/icons/solar/settings.svg'
 import spark from '../assets/icons/solar/spark.svg'
 import stop from '../assets/icons/solar/stop.svg'
 import window from '../assets/icons/solar/window.svg'
+import globe from '../assets/icons/solar/globe.svg'
+import phone from '../assets/icons/solar/phone.svg'
+import monitor from '../assets/icons/solar/monitor.svg'
+import terminal from '../assets/icons/solar/terminal.svg'
+import play from '../assets/icons/solar/play.svg'
 
 /** Solar Icons by 480 Design (CC BY 4.0, assets/icons/solar/LICENSE), as on the desktop; tinted by the theme. The ring marks are the status glyph. */
 export const icons = {
@@ -37,6 +42,11 @@ export const icons = {
   spark,
   stop,
   window,
+  globe,
+  phone,
+  monitor,
+  terminal,
+  play,
   ring,
   ringHead,
 }

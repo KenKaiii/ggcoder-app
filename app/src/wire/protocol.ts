@@ -1,5 +1,5 @@
-// The phone link's wire types. A copy of @kenkaiiii/gg-protocol phone.ts and
-// play.ts (the desktop side); change both together.
+// The phone link's wire types. A copy of @kenkaiiii/gg-protocol phone.ts, play.ts and
+// proof.ts (the desktop side); change both together.
 
 export type WorkspaceMode = 'code' | 'chat' | 'motion'
 export type ChatAgentId = 'general' | 'therapist' | 'research'
@@ -202,4 +202,59 @@ export interface PlayChannelUpdateInput {
   name?: string
   watch?: Partial<PlayWatch>
   projectWatch?: { folder: string; watch: Partial<PlayWatch> }
+}
+
+// ── Proof (gg-protocol proof.ts) ──
+
+/** A screenshot or recording a tool made, by its path on the user's machine. */
+export interface VisualMedia {
+  kind: 'image' | 'video'
+  path: string
+  mediaType: string
+  /** Still frame for a video. */
+  poster?: string
+  durationMs?: number
+  /** WebVTT captions for a video. */
+  captions?: string
+  /** Pixel size, so a card can hold its shape before the picture loads. */
+  width?: number
+  height?: number
+  label?: string
+}
+
+/** A Proof's life: planned, running, then a verdict. Anything but `pass` counts as not passed. */
+export type ProofStage = 'plan' | 'running' | 'pass' | 'fail' | 'partial'
+
+/** What the Proof exercised. */
+export type ProofTarget = 'web' | 'phone' | 'desktop' | 'cli'
+
+export interface ProofStep {
+  title: string
+  status: 'pending' | 'pass' | 'fail' | 'skipped'
+  detail?: string
+  /** Indexes into the Proof's `evidence`. */
+  evidence?: number[]
+}
+
+/** A Proof: plan, steps, verdict and evidence, kept in `.gg/proof/<id>/proof.json`. */
+export interface Proof {
+  id: string
+  title: string
+  stage: ProofStage
+  target: ProofTarget
+  createdAt: string
+  updatedAt: string
+  /** The project it ran in. */
+  cwd: string
+  sessionPath?: string
+  /** What will be checked, written before running. */
+  plan: string[]
+  steps: ProofStep[]
+  /** One or two sentences on the outcome. */
+  summary?: string
+  evidence: VisualMedia[]
+  /** Self-contained HTML report next to proof.json. */
+  reportPath?: string
+  /** Where the media was published for a pull request (`gg-proof` branch). */
+  published?: { branch: string; commit: string; urls: string[] }
 }

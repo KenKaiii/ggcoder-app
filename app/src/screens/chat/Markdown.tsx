@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react'
+import { createContext, memo, useContext, useMemo, useState } from 'react'
 import { ScrollView, ScrollViewContent, View } from 'nitro-ui-renderer'
 import { Linking } from 'nitro-ui-core'
 import { AccessibleView, RichTextView } from 'app-ggtext'
@@ -7,11 +7,14 @@ import { CODE_MOUNT_LINES, codeLines, visibleBlockCount } from '../../markdown/c
 import { heatRuns, type HeatSpan } from '../../markdown/heat'
 import { layoutMermaid } from '../../markdown/mermaid'
 import { parseBlocks, runsText, type Block, type Run } from '../../markdown/parse'
+import { texToText } from '../../markdown/tex'
 import { clipboard, haptic } from '../../platform'
 import { useTheme } from '../../theme'
 import { over } from '../../theme/tokens'
 import { Button, IconButton } from '../../ui/Button'
+import { Icon } from '../../ui/Icon'
 import { monoRuns, toTextRuns } from '../../ui/runs'
+import { contentKey, useRememberedToggle } from '../../ui/remembered'
 import { Txt } from '../../ui/Txt'
 import { Preview, type PreviewBody } from './Preview'
 import { ReplyImage } from './ReplyImage'
@@ -22,9 +25,9 @@ const openLink = (url: string) => {
 
 function CodeBlock({ block }: { block: Extract<Block, { type: 'code' }> }) {
   const t = useTheme()
-  const [showAll, setShowAll] = useState(false)
-  // A dump past CODE_MOUNT_LINES shows its head until asked (desktop CodeBlock).
+  // A dump past CODE_MOUNT_LINES shows its head until asked (desktop CodeBlock); the choice outlives a recycled row.
   const lines = useMemo(() => codeLines(block.text), [block.text])
+  const [showAll, setShowAll] = useRememberedToggle(lines.length > CODE_MOUNT_LINES ? contentKey('code', block.text) : null, false)
   const cut = !showAll && lines.length > CODE_MOUNT_LINES
   const shown = cut ? lines.slice(0, CODE_MOUNT_LINES).join('\n') : block.text
   const copy = () => {
@@ -34,7 +37,7 @@ function CodeBlock({ block }: { block: Extract<Block, { type: 'code' }> }) {
   return (
     <View layout={{ marginVertical: t.space.xs }} style={{ background: over(t.c.codeBg, t.c.glass), cornerRadius: t.radius.control }}>
       <View layout={{ flexDirection: 'row', alignItems: 'center', paddingLeft: t.space.md, height: 36 }}>
-        <Txt variant="caption" tone="textDim" mono layout={{ flex: 1 }}>{block.lang || 'code'}</Txt>
+        <Txt variant="caption" tone="textDim" mono numberOfLines={1} layout={{ flex: 1 }}>{block.filename ?? (block.lang || 'code')}</Txt>
         <IconButton icon="copy" label="Copy code" tone="textDim" onPress={copy} />
       </View>
       <ScrollView showsHorizontalScrollIndicator={false} layout={{ flex: 0 }}>
@@ -72,9 +75,81 @@ function previewOf(block: Extract<Block, { type: 'code' }>): PreviewBody | null 
   return null
 }
 
+/** Sends a runnable prompt into the session (desktop PromptSendContext); resolves false when it didn't go. */
+export const PromptSendContext = createContext<((text: string) => Promise<boolean>) | null>(null)
+
+/**
+ * A ```prompt fence Ken wrote (desktop PromptBlock): a card with the prompt and, once the
+ * fence has closed, Send to GG Coder. Once sent it stays Sent, even when the row comes back.
+ */
+function PromptCard({ body, ready }: { body: string; ready: boolean }) {
+  const t = useTheme()
+  const onSend = useContext(PromptSendContext)
+  const text = body.replace(/\n$/, '')
+  const [sent, setSent] = useRememberedToggle(contentKey('prompt-sent', text), false)
+  const [failed, setFailed] = useState(false)
+  const send = () => {
+    const prompt = text.trim()
+    if (!prompt || !onSend) return
+    setSent(true)
+    setFailed(false)
+    void onSend(prompt).then((ok) => {
+      if (ok) return
+      setSent(false)
+      setFailed(true)
+    })
+  }
+  return (
+    <AccessibleView label="Prompt for GG Coder">
+      <View layout={{ padding: t.space.md, gap: t.space.sm, marginVertical: t.space.xs }} style={{ background: t.c.panel, cornerRadius: t.radius.panel }}>
+        <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
+          <Icon name="send" size={16} tone="textSecondary" />
+          <Txt variant="caption" tone="textSecondary" fontWeight="semibold">Prompt for GG Coder</Txt>
+        </View>
+        <Txt variant="read" tone="text">{text}</Txt>
+        {ready &&
+          (sent ? (
+            <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs }}>
+              <Icon name="check" size={14} tone="textSecondary" />
+              <Txt variant="caption" tone="text" fontWeight="semibold">Sent to GG Coder</Txt>
+            </View>
+          ) : (
+            <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, flexWrap: 'wrap' }}>
+              <Txt variant="caption" tone={failed ? 'error' : 'textDim'} layout={{ flex: 1 }}>{failed ? "Couldn't send it. Try again." : "Ken's suggestion"}</Txt>
+              <Button label="Send to GG Coder" kind="primary" onPress={send} disabled={!onSend} haptic="medium" />
+            </View>
+          ))}
+      </View>
+    </AccessibleView>
+  )
+}
+
 function Fence({ block }: { block: Extract<Block, { type: 'code' }> }) {
   const body = useMemo(() => previewOf(block), [block])
+  if (block.lang.toLowerCase() === 'prompt') return <PromptCard body={block.text} ready={!block.open} />
+  // A finished ```math block is a formula; while it streams, it's code.
+  if (block.lang.toLowerCase() === 'math' && !block.open) return <MathBlock tex={block.text} />
   return body ? <Preview lang={block.lang} source={block.text} body={body} /> : <CodeBlock block={block} />
+}
+
+/** Display math on its own line (desktop MathFormula block): centred; TeX the phone can't read shows as code. */
+function MathBlock({ tex, text }: { tex: string; text?: string | null }) {
+  const t = useTheme()
+  const shown = useMemo(() => (text !== undefined ? text : texToText(tex)), [tex, text])
+  if (shown === null) return <CodeBlock block={{ type: 'code', lang: 'latex', text: tex, open: false }} />
+  return (
+    <AccessibleView isElement label={shown.replace(/\n/g, ', ')}>
+      <ScrollView showsHorizontalScrollIndicator={false} layout={{ flex: 0, marginVertical: t.space.xs }}>
+        <ScrollViewContent layout={{ flexGrow: 1, justifyContent: 'center', flexDirection: 'row' }}>
+          <View layout={{ gap: 2 }}>
+            {shown.split('\n').map((line, i) => (
+              <Txt key={i} variant="read" tone="text">{line}</Txt>
+            ))}
+          </View>
+        </ScrollViewContent>
+      </ScrollView>
+    </AccessibleView>
+  )
 }
 
 function Table({ rows }: { rows: string[][] }) {
@@ -120,6 +195,8 @@ function blockText(b: Block): string {
       return b.alt || b.src.slice(0, 200)
     case 'rule':
       return '---'
+    case 'math':
+      return b.tex
     default:
       return runsText(b.runs)
   }
@@ -132,9 +209,9 @@ function blockText(b: Block): string {
 export const Markdown = memo(function Markdown({ text, heat }: { text: string; heat?: HeatSpan[] }) {
   const t = useTheme()
   const blocks = useMemo(() => parseBlocks(text), [text])
-  // A reply past 8 KB shows its leading blocks until asked (desktop collapse.ts).
-  const [expanded, setExpanded] = useState(false)
+  // A reply past 8 KB shows its leading blocks until asked (desktop collapse.ts); the choice outlives a recycled row.
   const visibleCount = useMemo(() => visibleBlockCount(blocks.map(blockText)), [blocks])
+  const [expanded, setExpanded] = useRememberedToggle(visibleCount < blocks.length ? contentKey('markdown', text) : null, false)
   const folded = !expanded && visibleCount < blocks.length
   const shown = folded ? blocks.slice(0, visibleCount) : blocks
   const last = blocks.length - 1
@@ -185,6 +262,8 @@ export const Markdown = memo(function Markdown({ text, heat }: { text: string; h
             return <Table key={i} rows={b.rows} />
           case 'rule':
             return <View key={i} layout={{ height: 1, marginVertical: t.space.sm }} style={{ background: t.c.hairline }} />
+          case 'math':
+            return <MathBlock key={i} tex={b.tex} text={b.text} />
         }
       })}
       {folded && <Button label={`Show full output (${blocks.length - visibleCount} more blocks)`} onPress={() => setExpanded(true)} layout={{ alignSelf: 'flex-start', minHeight: t.space.row }} />}

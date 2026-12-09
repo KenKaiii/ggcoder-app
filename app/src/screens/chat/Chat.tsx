@@ -20,6 +20,7 @@ import { AskCard } from './AskCard'
 import { Composer, type ComposerHandle } from './Composer'
 import { PrCard, changesReply, shipReply } from './PrCard'
 import { RequestsTray } from './RequestsTray'
+import { PromptSendContext } from './Markdown'
 import { ImageReaderContext } from './ReplyImage'
 import { ItemRow, PlaySkinContext, playRunIds, TimeMarker, ToolBlock, type PlaySkin } from './rows'
 import { elapsed, workingWord } from './working'
@@ -276,6 +277,11 @@ export function ChatScreen({ onMenu }: { onMenu: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [thread?.kind, thread?.channel.id, thread?.channel.lead.name, thread?.channel.lead.critter.tint, thread?.channel.folders.join('\n'), thread?.kind === 'coder' ? thread.project : null, runsKey, store])
 
+  // Ken's runnable prompts go into this session as the desktop sends them (meta kenSent).
+  const sendPrompt = useCallback(
+    (text: string) => (sessionKey ? store.send(sessionKey, text, [], { kenSent: true }).then(() => true, () => false) : Promise.resolve(false)),
+    [store, sessionKey],
+  )
   const readImage = useCallback((path: string) => (sessionKey ? store.readImage(sessionKey, path) : Promise.reject(new Error('No session is open.'))), [store, sessionKey])
 
   const title = session ? sessionTitle(session) : 'GG Coder'
@@ -318,6 +324,7 @@ export function ChatScreen({ onMenu }: { onMenu: () => void }) {
       ) : (
         <PlaySkinContext.Provider value={skin}>
         <ImageReaderContext.Provider value={readImage}>
+        <PromptSendContext.Provider value={sendPrompt}>
         <Ctx.Provider value={ctx}>
           {session.error && (
             <View layout={{ paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm, gap: t.space.sm }}>
@@ -375,6 +382,7 @@ export function ChatScreen({ onMenu }: { onMenu: () => void }) {
             )}
           </ComposerDock>
         </Ctx.Provider>
+        </PromptSendContext.Provider>
         </ImageReaderContext.Provider>
         </PlaySkinContext.Provider>
       )}

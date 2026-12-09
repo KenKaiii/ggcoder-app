@@ -239,3 +239,86 @@ describe('tool summaries', () => {
     expect(toolVerb('browser')).toBe('Used browser')
   })
 })
+
+describe('proofs and recordings (desktop proof-items.ts)', () => {
+  const proof = (stage: string, steps: { title: string; status: string }[]) => ({
+    id: 'p1',
+    title: 'Sign-in works',
+    stage,
+    target: 'web',
+    createdAt: '2026-12-09T00:00:00Z',
+    updatedAt: '2026-12-09T00:00:00Z',
+    cwd: '/p',
+    steps,
+  })
+  const end = (id: string, details: unknown): SessionEvent => ({ type: 'tool_call_end', data: { toolCallId: id, isError: false, result: 'ok', details } })
+
+  test("a recording gets its own row; a Proof keeps one card that moves from plan to verdict", () => {
+    const s = play([
+      { type: 'run_start', data: {} },
+      { type: 'text_delta', data: { text: 'Checking.' } },
+      { type: 'tool_call_start', data: { toolCallId: 'b1', name: 'browser', args: {} } },
+      end('b1', { videos: [{ path: '/p/.gg/browser/r.mp4', mediaType: 'video/mp4', poster: '/p/.gg/browser/r.jpg', durationMs: 12000, width: 1280, height: 720 }, { path: 7 }] }),
+      { type: 'tool_call_start', data: { toolCallId: 'p1a', name: 'proof', args: {} } },
+      end('p1a', { proof: proof('plan', [{ title: 'Open the page', status: 'pending' }]) }),
+      { type: 'tool_call_start', data: { toolCallId: 'p1b', name: 'proof', args: {} } },
+      end('p1b', { proof: proof('pass', [{ title: 'Open the page', status: 'pass' }]) }),
+    ])
+    expect(only(s, 'videos')[0]?.videos).toEqual([{ kind: 'video', path: '/p/.gg/browser/r.mp4', mediaType: 'video/mp4', poster: '/p/.gg/browser/r.jpg', durationMs: 12000, width: 1280, height: 720 }])
+    const cards = only(s, 'proof')
+    expect(cards).toHaveLength(1)
+    expect(cards[0]!.proof).toMatchObject({ stage: 'pass', evidence: [], plan: [] })
+    expect(kinds(s).indexOf('proof')).toBeLessThan(kinds(s).lastIndexOf('tools'))
+    expect(only(s, 'assistant')[0]?.live).toBeUndefined()
+  })
+
+  test('history restores recordings, and each Proof once, in its first place with its latest state', () => {
+    const items = itemsFromHistory([
+      { role: 'assistant', text: '', proof: proof('running', []) as never },
+      { role: 'assistant', text: '', toolVideos: [{ kind: 'video', path: '/p/.gg/device/a.mp4', mediaType: 'video/mp4' }] },
+      { role: 'assistant', text: '', proof: proof('fail', [{ title: 'Tap send', status: 'fail' }]) as never },
+    ])
+    expect(items.map((i) => i.kind)).toEqual(['proof', 'videos'])
+    expect(items[0]).toMatchObject({ kind: 'proof', proof: { stage: 'fail' } })
+  })
+
+  test("a call still going when the history loaded keeps its block open until it ends", () => {
+    const items = itemsFromHistory([{ role: 'assistant', text: '', tools: { calls: [{ id: 'c1', name: 'bash', args: {}, isError: false, running: true }] } }])
+    const block = items[0] as Extract<Item, { kind: 'tools' }>
+    expect(block.endedAt).toBeUndefined()
+    expect(block.tools[0]?.status).toBe('running')
+  })
+})
+
+describe('joining mid-run (desktop fillReplyGap)', () => {
+  const ready = (extra: Record<string, unknown>): SessionEvent => ({ type: 'ready', data: { running: true, ...extra } })
+
+  test('a reply already under way shows from its start', () => {
+    const s = play([ready({ streamingReply: 'Hello the' }), { type: 'text_delta', data: { text: 're', offset: 9 } }, { type: 'text_delta', data: { text: '!', offset: 11 } }])
+    expect(only(s, 'assistant').map((a) => a.text)).toEqual(['Hello there!'])
+  })
+
+  test('a reconnect fills only the part this phone missed', () => {
+    const s = play([
+      { type: 'run_start', data: {} },
+      { type: 'text_delta', data: { text: 'One ', offset: 0 } },
+      ready({ streamingReply: 'One two ' }),
+      { type: 'text_delta', data: { text: 'three', offset: 8 } },
+    ])
+    expect(only(s, 'assistant').map((a) => a.text)).toEqual(['One two three'])
+  })
+
+  test("a snapshot of another reply is never spliced in", () => {
+    const s = play([ready({ streamingReply: 'Old reply text' }), { type: 'text_delta', data: { text: 'New', offset: 0 } }, { type: 'text_delta', data: { text: ' one', offset: 3 } }])
+    expect(only(s, 'assistant').map((a) => a.text)).toEqual(['New one'])
+  })
+
+  test('a draft armed before joining stays held, and a compaction under way shows', () => {
+    const s = play([ready({ armedHooks: ['ideal', 'other'], compacting: true }), { type: 'text_delta', data: { text: 'draft', offset: 0 } }])
+    expect(s.run.armed).toEqual(['ideal'])
+    expect(only(s, 'assistant')).toHaveLength(0)
+    expect(only(s, 'compaction')[0]?.status).toBe('running')
+    const after = reduceSession(s, ready({ compacting: false }), 5000)
+    expect(only(after, 'compaction')[0]?.status).toBe('done')
+  })
+})

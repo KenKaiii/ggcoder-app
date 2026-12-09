@@ -29,6 +29,11 @@ const ICONS: Record<string, string> = {
   spark: 'magic-stick-3-linear',
   stop: 'stop-bold',
   window: 'window-frame-linear',
+  globe: 'global-linear',
+  phone: 'smartphone-linear',
+  monitor: 'monitor-linear',
+  terminal: 'code-square-linear',
+  play: 'play-linear',
 }
 
 function loadIcons(path: string | undefined): { icons: Record<string, { body: string }>; aliases?: Record<string, { parent: string }>; width?: number; height?: number } {
