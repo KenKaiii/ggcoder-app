@@ -111,6 +111,14 @@ describe('math', () => {
     expect(runsText(parseInline('and \\(x^2\\) too'))).toBe('and x² too')
   })
 
+  test('escaped brackets around plain words stay brackets; a lone variable is still math', () => {
+    expect(runsText(parseInline('status \\[WIP\\] and \\(see notes\\)'))).toBe('status [WIP] and (see notes)')
+    expect(runsText(parseInline('let \\(x\\) be'))).toBe('let x be')
+    expect(runsText(parseInline('the product \\(ab\\) and \\(n - k\\)'))).toBe('the product ab and n − k')
+    expect(parseBlocks('\\[\nn - k\n\\]')).toEqual([{ type: 'math', tex: 'n - k', text: 'n − k' }])
+    expect(parseBlocks('\\[Work in progress\\]')).toEqual([{ type: 'paragraph', runs: [{ text: '[Work in progress]' }] }])
+  })
+
   test('prices are not math', () => {
     expect(parseInline('costs $5 and $10')).toEqual([{ text: 'costs $5 and $10' }])
   })
@@ -137,6 +145,14 @@ describe('fence info', () => {
   test('a filename after the language labels the block; the fence still parses', () => {
     expect(parseBlocks('```ts title="app.ts"\nlet a = 1\n```')).toEqual([{ type: 'code', lang: 'ts', text: 'let a = 1', open: false, filename: 'app.ts' }])
     expect(parseBlocks('```py main.py\nprint(1)\n```')[0]).toMatchObject({ lang: 'py', filename: 'main.py' })
+    expect(parseBlocks('```ts src/app.ts\nx\n```')[0]).toMatchObject({ filename: 'src/app.ts' })
+    expect(parseBlocks('```make file=Makefile\nall:\n```')[0]).toMatchObject({ filename: 'Makefile' })
+  })
+
+  test('fence options are not filenames', () => {
+    expect(parseBlocks('```js showLineNumbers\nx\n```')[0]).not.toHaveProperty('filename')
+    expect(parseBlocks('```js {1,3}\nx\n```')[0]).not.toHaveProperty('filename')
+    expect(parseBlocks('```js showLineNumbers\nx\n```')[0]).toMatchObject({ type: 'code', lang: 'js' })
   })
 })
 

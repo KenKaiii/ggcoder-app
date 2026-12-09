@@ -34,14 +34,28 @@ const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/
 const QUOTE = /^\s{0,3}>\s?(.*)$/
 const TABLE_SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
 
-/** A code fence's filename from its info after the language (desktop fenceFilename). */
+/**
+ * A code fence's filename from its info after the language (desktop fenceFilename): `title=…` or
+ * `file=…`, or a bare word that looks like a path (`main.py`, `src/app.ts`). Options such as
+ * `showLineNumbers` or `{1,3}` aren't names.
+ */
 export function fenceFilename(meta: string | undefined): string | undefined {
   if (!meta) return undefined
-  const name = meta
-    .trim()
-    .replace(/^(?:title|file(?:name)?)=/i, '')
-    .replace(/^(["'])(.*)\1$/, '$2')
-  return name || undefined
+  const trimmed = meta.trim()
+  const keyed = /^(?:title|file(?:name)?)=/i.test(trimmed)
+  const name = trimmed.replace(/^(?:title|file(?:name)?)=/i, '').replace(/^(["'])(.*)\1$/, '$2').trim()
+  if (!name) return undefined
+  if (keyed) return name
+  return /^[^\s{}=]*[./\\][^\s{}=]*$/.test(name) && /\w/.test(name) ? name : undefined
+}
+
+/**
+ * `\(…\)` and `\[…\]` holding only plain words are escaped brackets in prose (`\[WIP\]`), not
+ * math: markdown shows them as `[WIP]`. Short letters (`\(x\)`, `\(ab\)`, `\(n - k\)`) are still
+ * math; prose has a word of three letters or more.
+ */
+export function isProseBrackets(tex: string): boolean {
+  return /^\p{L}[\p{L}\s.,;:'!?-]*$/u.test(tex) && /\p{L}{3,}/u.test(tex)
 }
 
 const splitRow = (line: string): string[] =>
@@ -109,7 +123,7 @@ export function parseBlocks(src: string): Block[] {
         if (j > i && !lines[j]!.trim()) break
       }
       const whole = end === -1 ? null : WHOLE_MATH.exec(lines.slice(i, end + 1).join('\n'))
-      if (whole && whole[2]!.trim() && (whole[1] === '$$') === (whole[3] === '$$')) {
+      if (whole && whole[2]!.trim() && (whole[1] === '$$') === (whole[3] === '$$') && !(whole[1] !== '$$' && isProseBrackets(whole[2]!.trim()))) {
         const tex = whole[2]!.trim()
         blocks.push({ type: 'math', tex, text: texToText(tex) })
         i = end
@@ -240,7 +254,7 @@ export function parseInline(src: string): Run[] {
       const close = src[i + 1] === '(' ? '\\)' : '\\]'
       const end = mathClose(src, i + 2, close)
       const tex = end === -1 ? '' : src.slice(i + 2, end).trim()
-      if (tex) {
+      if (tex && !isProseBrackets(tex)) {
         math(tex, src.slice(i, end + 2))
         i = end + 2
         continue
