@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test'
-import { createAsciiHeat, heatRuns, stepAsciiHeat, stillWarm, wordCooling } from './heat'
+import { createAsciiHeat, heatRuns, solidShades, stepAsciiHeat, stillWarm, wordCooling } from './heat'
+import { asciiTitle } from './title'
+import { contrast, palettes } from '../theme/tokens'
 import { clipAt, splashFrames, SPLASH_COLS, SPLASH_IN_S, SPLASH_OUT_S, SPLASH_ROWS } from './splash'
 
 describe('ASCII heat', () => {
@@ -63,5 +65,19 @@ describe('splash', () => {
     const left = solid.flatMap((r) => r.slice(0, SPLASH_COLS / 2)).reduce((a, b) => a + b, 0)
     const right = solid.flatMap((r) => r.slice(SPLASH_COLS / 2)).reduce((a, b) => a + b, 0)
     expect(Math.abs(left - right) / Math.max(left, right)).toBeLessThan(0.25)
+  })
+})
+
+describe('title shades', () => {
+  test('solidShades sets letter bodies solid, lifts ░ edges one step, and leaves dust alone', () => {
+    expect(solidShades(' .·░▒▓█\n')).toBe(' .·▒███\n')
+  })
+
+  test("the formed title's letter bodies are solid ink that holds 3:1 on either page", () => {
+    const still = asciiTitle('CHANNELS').still
+    const shown = solidShades(still)
+    Array.from(still).forEach((ch, i) => { if ('▒▓█'.includes(ch)) expect(shown[i]).toBe('█') })
+    for (const [c, ink] of [[palettes.light, palettes.light.text], [palettes.dark, palettes.dark.textSecondary]] as const)
+      for (const page of [c.glass, c.panel]) expect(contrast(ink, page)).toBeGreaterThanOrEqual(3)
   })
 })

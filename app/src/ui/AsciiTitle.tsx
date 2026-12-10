@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AccessibleView, RichTextView } from 'app-ggtext'
 import { asciiTitle, TITLE_MAX_COLS } from '../ascii/title'
-import { createAsciiHeat, heatRuns, stepAsciiHeat, stillWarm } from '../ascii/heat'
+import { createAsciiHeat, solidShades, heatRuns, stepAsciiHeat, stillWarm } from '../ascii/heat'
 import { useReducedMotion } from '../store/prefs'
 import { useTheme } from '../theme'
 import { mix } from '../theme/tokens'
@@ -52,9 +52,10 @@ export function AsciiTitle({ word, active }: { word: string; active: boolean }) 
     return () => clearTimeout(timer)
   }, [title, playing, reduced])
 
-  const rest = t.c.textSecondary
+  // Shaded cells wash out on either page (under 3:1): set the letters solid; light mode in the darkest ink.
+  const rest = t.name === 'light' ? t.c.text : t.c.textSecondary
   const palette = [rest, mix(rest, t.c.heat, 0.55), t.c.heat]
-  const runs = monoRuns(heatRuns(frame.text, frame.levels).map((r) => ({ text: r.text, color: palette[r.level] ?? rest })))
+  const runs = monoRuns(heatRuns(solidShades(frame.text), frame.levels).map((r) => ({ text: r.text, color: palette[r.level] ?? rest })))
   return (
     <AccessibleView isElement role="header" label={word.toLowerCase()} layout={{ alignSelf: 'flex-start' }}>
       <RichTextView runs={runs} fontSize={fontSize} lineHeightMultiple={LINE_HEIGHT} monoFont={t.mono} codeBackground="rgba(0,0,0,0)" selectable={false} />

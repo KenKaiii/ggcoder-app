@@ -6,6 +6,15 @@
 export const SHADES = ' .·░▒▓█'
 export const ASCII_COOL_S = 0.7
 
+// Block shades draw lighter than their name on screen (measured: ▓ in dark ink on the light panel is under 3:1),
+// so titles set the letters' bodies solid and keep only ░ as a soft edge.
+const SOLID: Readonly<Record<string, string>> = { '░': '▒', '▒': '█', '▓': '█' }
+
+/** The letters' bodies (▒ ▓) solid, ░ edges one step up; dust and spaces stay. Same length, so heat levels still line up. */
+export function solidShades(text: string): string {
+  return text.replace(/[░▒▓]/g, (ch) => SOLID[ch]!)
+}
+
 export interface AsciiHeat {
   shade: Int8Array
   heat: Float32Array

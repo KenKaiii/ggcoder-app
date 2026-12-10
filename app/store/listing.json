@@ -1,0 +1,31 @@
+{
+  "name": "GG Coder",
+  "subtitle": "Your coding agents, on the go",
+  "primaryCategory": "DEVELOPER_TOOLS",
+  "secondaryCategory": "PRODUCTIVITY",
+  "price": "free",
+  "copyright": "2026 Indiana Rustan Di",
+  "supportUrl": "https://github.com/KenKaiii/gg-framework/issues",
+  "marketingUrl": "https://www.kenkais.com",
+  "privacyPolicyUrl": "https://github.com/KenKaiii/gg-framework/blob/main/PRIVACY-MOBILE.md",
+  "keywords": "coding agent,AI,developer,code,claude,chatgpt,terminal,remote,pair,programming,git,assistant",
+  "promotionalText": "Answer, approve and redirect the coding agents running on your own computer, from anywhere.",
+  "description": "GG Coder for iPhone is the companion to GG Coder on your computer. Your agents keep working at your desk; this app lets you see what they're doing and keep them moving when you're away.\n\nSEE EVERY CHANNEL\nHome lists your captains and the coders they've sent out, with what each is doing right now. Anything waiting on you is marked so it can't slip by.\n\nUNBLOCK THEM IN SECONDS\nAnswer a question, approve or reject a plan, stop a run, or send the captain its next job, all with one hand.\n\nREAD THE WHOLE STORY\nFull replies, code blocks, tool steps, plans, pull requests and proofs, in the same look as the desktop app.\n\nPRIVATE BY DESIGN\nPair by scanning a code on your computer. Your phone and computer talk end to end encrypted; the relay in between only passes sealed messages along and can't read them. No account, no tracking, no ads.\n\nNeeds GG Coder on macOS, Windows or Linux. Free and open source: github.com/KenKaiii/gg-framework",
+  "whatsNew": "First release.",
+  "testflight": {
+    "betaDescription": "The phone companion to GG Coder. Pair with GG Coder on your computer, then watch your channels and answer, approve or stop your agents from your phone.",
+    "whatToTest": "Install GG Coder on your computer (github.com/KenKaiii/gg-framework), open Settings there and show the pairing code. Scan it with this app, then open a channel, send a message, answer a question and approve a plan.",
+    "feedbackEmail": "kenkaihorror@gmail.com",
+    "marketingUrl": "https://www.kenkais.com"
+  },
+  "review": {
+    "notes": "GG Coder for iPhone is a companion to the free, open-source GG Coder desktop app (github.com/KenKaiii/gg-framework) and needs it running on a Mac, Windows or Linux computer to pair. The camera is used only to scan the pairing code shown on the computer. There is no account or sign-in.",
+    "demoAccountRequired": false,
+    "contactFirstName": "Indiana",
+    "contactLastName": "Rustan Di",
+    "contactEmail": "kenkaihorror@gmail.com",
+    "contactPhone": "+61406750699"
+  },
+  "ageRating": "4+ (no objectionable content; unrestricted web access: no)",
+  "appPrivacy": "Data Not Collected (set in App Store Connect › App Privacy; not available through the API)"
+}
