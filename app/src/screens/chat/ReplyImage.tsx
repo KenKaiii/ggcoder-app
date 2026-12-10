@@ -1,12 +1,14 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { Image, View, type ViewRef } from 'nitro-ui-renderer'
 import { Linking } from 'nitro-ui-core'
-import { AccessibleView, RichTextView } from 'app-ggtext'
+import { RichTextView } from 'app-ggtext'
 import { useTheme } from '../../theme'
 import { dataUrlImage } from '../../ui/data-image'
 import { dataUrlSize } from '../../ui/image-size'
 import { toTextRuns } from '../../ui/runs'
+import { Tap } from '../../ui/Tap'
 import { Txt } from '../../ui/Txt'
+import { viewImages } from './ImageGrid'
 
 /** Reads a local image a reply points at, as a data URL; the chat supplies it for its session. */
 export const ImageReaderContext = createContext<((path: string) => Promise<string>) | null>(null)
@@ -87,9 +89,9 @@ export function ReplyImage({ src, alt }: { src: string; alt: string }) {
     }
     body = loader ? (
       <View layout={{ gap: t.space.xs }}>
-        <AccessibleView isElement role="image" label={alt ? `Image: ${alt}` : `Image ${fileName(src)}`}>
+        <Tap onPress={() => viewImages([{ src: url, path: local ?? name }], 0)} label={alt ? `Image: ${alt}` : `Image ${fileName(src)}`} hint="Opens it full screen, to zoom in" layout={{ width: Math.round(w), height: Math.round(h) }}>
           <Image image={loader} resizeMode="contain" layout={{ width: Math.round(w), height: Math.round(h) }} style={{ cornerRadius: t.radius.panel }} />
-        </AccessibleView>
+        </Tap>
         {local && <Txt variant="caption" tone="textDim" numberOfLines={1}>{name}</Txt>}
       </View>
     ) : (

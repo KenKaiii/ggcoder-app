@@ -1,13 +1,14 @@
 import { useRef, useState } from 'react'
-import { ScrollView, ScrollViewContent, TextInput, View, useKeyboardInset, type TextInputRef } from 'nitro-ui-renderer'
+import { TextInput, View, type TextInputRef } from 'nitro-ui-renderer'
 import { useRoute } from 'nitro-ui-navigation'
 import { useNav, type Routes } from '../navigation'
 import { haptic } from '../platform'
 import { useApp, useStore } from '../store/context'
 import { useTheme } from '../theme'
-import { Button } from '../ui/Button'
-import { Screen } from '../ui/Screen'
+import { Glass, RoundKey } from '../ui/Button'
+import { GlassKey, Sheet } from '../ui/Page'
 import { Txt } from '../ui/Txt'
+import { placeholderInk } from './chat/Composer'
 import { Markdown } from './chat/Markdown'
 import { ImageReaderContext } from './chat/ReplyImage'
 
@@ -19,7 +20,6 @@ export function PlanReviewScreen() {
   const route = useRoute() as { params: Routes['PlanReview'] }
   const key = route.params.key
   const review = useApp((s) => s.sessions[key]?.view.planReview ?? null)
-  const keyboard = useKeyboardInset()
   const [revising, setRevising] = useState(false)
   const [feedback, setFeedback] = useState('')
   const [confirmReject, setConfirmReject] = useState(false)
@@ -42,62 +42,54 @@ export function PlanReviewScreen() {
     }
   }
 
-  return (
-    <Screen edges={['bottom']}>
-      <View layout={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: t.space.gutter, paddingTop: t.space.lg, paddingBottom: t.space.sm }}>
-        <Txt variant="title" tone="bright" layout={{ flex: 1 }}>The plan</Txt>
-        <Button label="Close" kind="text" onPress={() => nav.goBack()} />
+  const footer = !review ? null : revising ? (
+    <>
+      {error && <Txt variant="meta" tone="error">{error}</Txt>}
+      <View layout={{ minHeight: 88, maxHeight: 160, overflow: 'hidden' }} style={{ cornerRadius: 22 }}>
+        <Glass radius={22} />
+        {feedback === '' && (
+          <View layout={{ position: 'absolute', top: 0, left: 0, right: 0, paddingHorizontal: t.space.md, paddingTop: 10 }} isUserInteractionEnabled={false}>
+            <Txt variant="read" color={placeholderInk(t.c.text, t.c.field)}>What should change?</Txt>
+          </View>
+        )}
+        <TextInput ref={field} multiline onTextChanged={(c) => setFeedback(c.text)} layout={{ minHeight: 88, maxHeight: 160, paddingHorizontal: t.space.md - 4, paddingVertical: 2 }} />
       </View>
-      {review ? (
-        <ScrollView layout={{ flex: 1 }}>
-          <ScrollViewContent layout={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xl }}>
-            <ImageReaderContext.Provider value={(path) => store.readImage(key, path)}>
-              <Markdown text={review.content} />
-            </ImageReaderContext.Provider>
-          </ScrollViewContent>
-        </ScrollView>
-      ) : (
-        <View layout={{ flex: 1, paddingHorizontal: t.space.gutter, justifyContent: 'center' }}>
+      <View layout={{ flexDirection: 'row', gap: t.space.sm }}>
+        <GlassKey label="Back" onPress={() => setRevising(false)} flex />
+        <GlassKey label="Send changes" onPress={() => void decide('revise')} disabled={!feedback.trim()} busy={busy === 'revise'} flex />
+      </View>
+    </>
+  ) : confirmReject ? (
+    <>
+      {error && <Txt variant="meta" tone="error">{error}</Txt>}
+      <Txt variant="read" tone="textSecondary">Reject this plan? The agent drops it and waits for new instructions.</Txt>
+      <View layout={{ flexDirection: 'row', gap: t.space.sm }}>
+        <GlassKey label="Keep it" onPress={() => setConfirmReject(false)} flex />
+        <GlassKey label="Reject plan" danger onPress={() => void decide('rejected')} busy={busy === 'rejected'} flex />
+      </View>
+    </>
+  ) : (
+    <>
+      {error && <Txt variant="meta" tone="error">{error}</Txt>}
+      <GlassKey label="Accept and build" onPress={() => void decide('accepted')} busy={busy === 'accepted'} />
+      <View layout={{ flexDirection: 'row', gap: t.space.sm }}>
+        <GlassKey label="Revise" onPress={() => (setRevising(true), setTimeout(() => field.current?.focus(), 50))} flex />
+        <GlassKey label="Reject" danger onPress={() => setConfirmReject(true)} flex />
+      </View>
+    </>
+  )
+
+  return (
+    <Sheet title="PLAN" titleKeys={<RoundKey glass icon="close" label="Close" onPress={() => nav.goBack()} />} footer={footer}>
+      <View layout={{ paddingHorizontal: t.space.gutter }}>
+        {review ? (
+          <ImageReaderContext.Provider value={(path) => store.readImage(key, path)}>
+            <Markdown text={review.content} />
+          </ImageReaderContext.Provider>
+        ) : (
           <Txt variant="read" tone="textSecondary">This plan isn’t waiting any more. It was decided elsewhere.</Txt>
-        </View>
-      )}
-      {review && (
-        <View layout={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.sm, paddingBottom: Math.max(t.space.md, keyboard), gap: t.space.sm }}>
-          {error && <Txt variant="meta" tone="error">{error}</Txt>}
-          {revising ? (
-            <>
-              <TextInput
-                ref={field}
-                multiline
-                placeholder="What should change?"
-                onTextChanged={(c) => setFeedback(c.text)}
-                layout={{ minHeight: 88, maxHeight: 160, paddingHorizontal: t.space.sm }}
-                style={{ background: t.c.field, cornerRadius: t.radius.control }}
-              />
-              <View layout={{ flexDirection: 'row', gap: t.space.sm }}>
-                <Button label="Back" onPress={() => setRevising(false)} size="lg" layout={{ flex: 1 }} />
-                <Button label="Send changes" kind="primary" onPress={() => void decide('revise')} disabled={!feedback.trim()} busy={busy === 'revise'} size="lg" layout={{ flex: 2 }} />
-              </View>
-            </>
-          ) : confirmReject ? (
-            <>
-              <Txt variant="meta" tone="textSecondary">Reject this plan? The agent drops it and waits for new instructions.</Txt>
-              <View layout={{ flexDirection: 'row', gap: t.space.sm }}>
-                <Button label="Keep it" onPress={() => setConfirmReject(false)} size="lg" layout={{ flex: 1 }} />
-                <Button label="Reject plan" kind="danger" onPress={() => void decide('rejected')} busy={busy === 'rejected'} size="lg" layout={{ flex: 1 }} />
-              </View>
-            </>
-          ) : (
-            <>
-              <Button label="Accept and build" kind="primary" onPress={() => void decide('accepted')} busy={busy === 'accepted'} size="lg" haptic="medium" />
-              <View layout={{ flexDirection: 'row', gap: t.space.sm, justifyContent: 'space-between' }}>
-                <Button label="Revise" onPress={() => setRevising(true)} size="lg" layout={{ flex: 1 }} />
-                <Button label="Reject" kind="danger" onPress={() => setConfirmReject(true)} size="lg" />
-              </View>
-            </>
-          )}
-        </View>
-      )}
-    </Screen>
+        )}
+      </View>
+    </Sheet>
   )
 }

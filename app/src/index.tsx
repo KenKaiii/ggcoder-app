@@ -3,6 +3,7 @@ import { Appearance, Application, renderRoot, ViewController, View, Window } fro
 import { App } from './App'
 import { Splash } from './screens/Splash'
 import { usePrefs } from './store/prefs'
+import { markLaunched } from './ui/launched'
 import { ThemeProvider } from './theme'
 
 function Root({ window }: { window: Window }) {
@@ -13,7 +14,7 @@ function Root({ window }: { window: Window }) {
   useLayoutEffect(() => window.hideSplashScreen(), [window])
   // UIKit's own pieces (text fields, sheets, the keyboard) follow the chosen theme too.
   useEffect(() => Appearance.setColorScheme(prefs.theme === 'system' ? 'auto' : prefs.theme), [prefs.theme])
-  const done = useCallback(() => setSplash(false), [])
+  const done = useCallback(() => (setSplash(false), markLaunched()), [])
   const ready = useCallback(() => setAppReady(true), [])
   return (
     <ThemeProvider pinned={prefs.theme === 'system' ? null : prefs.theme}>

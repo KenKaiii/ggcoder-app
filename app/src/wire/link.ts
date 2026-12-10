@@ -354,14 +354,16 @@ export class PhoneLink {
       if (this.mode.kind === 'pair') {
         // The computer may still be registering the code with the relay.
         const fresh = this.now() - this.startedAt < this.t.pairGraceMs && this.now() < this.mode.payload.exp
-        if (code === 'unauthorized' && !fresh) this.finish('refused', 'This pairing code has expired or was already used.')
+        if (code === 'unauthorized' && !fresh) this.finish('refused', 'That code has expired or was already used.')
         else if (code === 'unauthorized') {
           this.drop()
           this.lost()
         }
         return
       }
-      this.finish('unpaired', message || 'This phone is no longer paired with the computer.')
+      // The relay's own words ("access revoked") are for logs, not for the screen.
+      this.deps.log?.(`relay error ${code}: ${message}`)
+      this.finish('unpaired', 'This phone is no longer paired.')
       return
     }
     this.deps.log?.(`relay error ${code}: ${message}`)
@@ -411,8 +413,8 @@ export class PhoneLink {
     }
     if (frame.k === 'reject') {
       if (frame.reason === 'unknown_phone') return this.finish('unpaired', 'The computer no longer knows this phone.')
-      if (frame.reason === 'pairing_expired') return this.finish('refused', 'This pairing code has expired or was already used.')
-      if (frame.reason === 'bad_proof') return this.finish('refused', "This pairing code doesn't match the computer.")
+      if (frame.reason === 'pairing_expired') return this.finish('refused', 'That code has expired or was already used.')
+      if (frame.reason === 'bad_proof') return this.finish('refused', "That code doesn't match the computer.")
       this.drop()
       this.lost()
       return
@@ -580,7 +582,7 @@ export function parsePairing(input: string, now: number): PhonePairingPayload {
     if (!bytes) throw new Error('bad base64')
     p = JSON.parse(utf8Decode(bytes)) as PhonePairingPayload
   } catch {
-    throw new Error("That pairing code is damaged. Show a new one on your computer.")
+    throw new Error('That pairing code is damaged.')
   }
   const relayOk = typeof p.relay === 'string' && /^wss?:\/\/[^\s/?#]+(\/[^\s?#]*)?$/.test(p.relay)
   if (
@@ -592,8 +594,8 @@ export function parsePairing(input: string, now: number): PhonePairingPayload {
     !fromB64url(p.secret, 32) ||
     typeof p.exp !== 'number'
   ) {
-    throw new Error("That pairing code isn't from a version of GG Coder this app understands.")
+    throw new Error("That isn't a code this app understands.")
   }
-  if (p.exp <= now) throw new Error('That pairing code has expired. Show a new one on your computer.')
+  if (p.exp <= now) throw new Error('That pairing code has expired.')
   return { ...p, name: typeof p.name === 'string' && p.name ? p.name.slice(0, 64) : 'Computer' }
 }

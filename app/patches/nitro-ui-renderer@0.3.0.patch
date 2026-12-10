@@ -2,7 +2,7 @@ diff --git a/node_modules/nitro-ui-renderer/.bun-tag-512d9677d77147f4 b/.bun-tag
 new file mode 100644
 index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
 diff --git a/Sources/NitroUIRenderer/Components/List/NativeListCollectionView.swift b/Sources/NitroUIRenderer/Components/List/NativeListCollectionView.swift
-index a48e0c60f771618bb1aa32484a32289e46fd1cab..c6fca3673dbc0977f43669438a79bdd174cd60e4 100644
+index a48e0c60f771618bb1aa32484a32289e46fd1cab..f5051835ec11f45f2912d1bb8575af3224282f2c 100644
 --- a/Sources/NitroUIRenderer/Components/List/NativeListCollectionView.swift
 +++ b/Sources/NitroUIRenderer/Components/List/NativeListCollectionView.swift
 @@ -20,6 +20,8 @@ final class NativeListCollectionView: UICollectionView, UICollectionViewDelegate
@@ -14,7 +14,7 @@ index a48e0c60f771618bb1aa32484a32289e46fd1cab..c6fca3673dbc0977f43669438a79bdd1
  
    init() {
      let layout = UICollectionViewFlowLayout()
-@@ -66,7 +68,88 @@ final class NativeListCollectionView: UICollectionView, UICollectionViewDelegate
+@@ -66,7 +68,102 @@ final class NativeListCollectionView: UICollectionView, UICollectionViewDelegate
    // the anchor's frame can move without another snapshot. Read the frame after UIKit lays out
    // the cells so the anchor stays aligned through those later size changes.
    override func layoutSubviews() {
@@ -35,6 +35,20 @@ index a48e0c60f771618bb1aa32484a32289e46fd1cab..c6fca3673dbc0977f43669438a79bdd1
 +    }
 +    if isApplyingSnapshot == false {
 +      rememberReadingPosition()
++    }
++    placeVisibleCells()
++  }
++
++  // A row resized after it was drawn (resizeChangedCells) moves the rows after it in the layout, but
++  // UIKit can leave those cells at their old frames on screen, under the grown row. Put them where
++  // the layout has them.
++  private func placeVisibleCells() {
++    for visibleCell in visibleCells {
++      guard let indexPath = indexPath(for: visibleCell),
++            let attributes = flowLayout.layoutAttributesForItem(at: indexPath),
++            visibleCell.frame != attributes.frame else { continue }
++      visibleCell.apply(attributes)
++      visibleCell.frame = attributes.frame
 +    }
 +  }
 +
@@ -103,7 +117,7 @@ index a48e0c60f771618bb1aa32484a32289e46fd1cab..c6fca3673dbc0977f43669438a79bdd1
      guard let anchorId, bounds.width > 0, bounds.height > 0,
            let indexPath = diffableDataSource.indexPath(for: anchorId),
            let attributes = flowLayout.layoutAttributesForItem(at: indexPath) else { return }
-@@ -83,8 +166,11 @@ final class NativeListCollectionView: UICollectionView, UICollectionViewDelegate
+@@ -83,8 +180,11 @@ final class NativeListCollectionView: UICollectionView, UICollectionViewDelegate
          desired = attributes.frame.minX - insets.left - shift
        }
      } else {
@@ -117,7 +131,7 @@ index a48e0c60f771618bb1aa32484a32289e46fd1cab..c6fca3673dbc0977f43669438a79bdd1
        let shift = (viewport - attributes.frame.height) * anchorAlignment
        desired = attributes.frame.minY - insets.top - shift
      }
-@@ -145,6 +231,15 @@ final class NativeListCollectionView: UICollectionView, UICollectionViewDelegate
+@@ -145,6 +245,15 @@ final class NativeListCollectionView: UICollectionView, UICollectionViewDelegate
        let currentIds = currentSnapshot.itemIdentifiers
        let retainedIds = Set(currentIds)
        var reconfiguredIds: [String] = []
@@ -133,7 +147,7 @@ index a48e0c60f771618bb1aa32484a32289e46fd1cab..c6fca3673dbc0977f43669438a79bdd1
        for item in target.items {
          if registeredTypes.insert(item.type).inserted {
            register(NativeListCell.self, forCellWithReuseIdentifier: item.type)
-@@ -154,7 +249,11 @@ final class NativeListCollectionView: UICollectionView, UICollectionViewDelegate
+@@ -154,7 +263,11 @@ final class NativeListCollectionView: UICollectionView, UICollectionViewDelegate
            let oldIndex = snapshot?.indices[item.id]
            let indexChanged = oldIndex != target.indices[item.id]
            if crossAxisChanged || oldItem != item || indexChanged {
@@ -146,7 +160,7 @@ index a48e0c60f771618bb1aa32484a32289e46fd1cab..c6fca3673dbc0977f43669438a79bdd1
            }
          }
          itemsById[item.id] = item
-@@ -168,7 +267,16 @@ final class NativeListCollectionView: UICollectionView, UICollectionViewDelegate
+@@ -168,7 +281,16 @@ final class NativeListCollectionView: UICollectionView, UICollectionViewDelegate
        cellRenderer = renderer
        onApplied = completion
        animated = shouldAnimate
@@ -163,7 +177,7 @@ index a48e0c60f771618bb1aa32484a32289e46fd1cab..c6fca3673dbc0977f43669438a79bdd1
        snapshot = nil
        cellRenderer = nil
        onApplied = nil
-@@ -178,10 +286,18 @@ final class NativeListCollectionView: UICollectionView, UICollectionViewDelegate
+@@ -178,10 +300,18 @@ final class NativeListCollectionView: UICollectionView, UICollectionViewDelegate
      if crossAxisChanged {
        flowLayout.invalidateLayout()
      }
@@ -182,7 +196,7 @@ index a48e0c60f771618bb1aa32484a32289e46fd1cab..c6fca3673dbc0977f43669438a79bdd1
    }
  
    func updateContentLayout(crossAxisChanged: Bool) {
-@@ -201,11 +317,26 @@ final class NativeListCollectionView: UICollectionView, UICollectionViewDelegate
+@@ -201,11 +331,26 @@ final class NativeListCollectionView: UICollectionView, UICollectionViewDelegate
      guard mainAxisChanged else { return }
      guard hasScheduledLayoutInvalidation == false else { return }
      hasScheduledLayoutInvalidation = true
@@ -212,3 +226,14 @@ index a48e0c60f771618bb1aa32484a32289e46fd1cab..c6fca3673dbc0977f43669438a79bdd1
      }
    }
  
+diff --git a/src/index.ts b/src/index.ts
+--- a/src/index.ts
++++ b/src/index.ts
+@@ -37,6 +37,7 @@
+ export { Appearance, type ColorSchemeName, type ColorSchemeOverride } from './Appearance'
+ export { useRootContext } from './hooks/useRootContext'
+ export { RootContext as ViewControllerContext } from './contexts/RootContext'
++export { RendererContext } from './contexts/RendererContext'
+ export { registerView } from './ViewRegistry'
+ export { viewPropsSetters, type ViewPropsExtension } from './ViewPropSetters'
+ export type { ViewDefinitionMap } from './types/ViewPropsUpdater'

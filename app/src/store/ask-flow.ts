@@ -38,13 +38,69 @@ export function askPlaceholder(question: AskQuestion, picked: boolean): string {
 
 /** Where the user is in an open question: its page, picks and the text typed on pages left behind. */
 export interface AskFlow {
-  promptId: string | null
+  /** The question card's transcript item id (prompt ids restart with every session), or `play:<askId>` for a Play question. */
+  askItemId: number | string | null
   page: number
   picks: Record<string, string[]>
   texts: Record<string, string>
 }
 
-export const freshAskFlow = (promptId: string | null): AskFlow => ({ promptId, page: 0, picks: {}, texts: {} })
+export const freshAskFlow = (askItemId: number | string | null): AskFlow => ({ askItemId, page: 0, picks: {}, texts: {} })
+
+/** The flow for the card now open: a different card starts over. */
+export const askFlowFor = (flow: AskFlow, askItemId: number | string | null): AskFlow => (flow.askItemId === askItemId ? flow : freshAskFlow(askItemId))
+
+/** What Needs you hands the chat it opens on a question: the answers so far, the page, the card open, the keyboard. */
+export interface AskSeed {
+  page: number
+  picks: Record<string, string[]>
+  /** The card starts open (you came to answer it). */
+  open: boolean
+  /** The keyboard comes up too. */
+  focus: boolean
+}
+
+const seeds = new Map<string, AskSeed>()
+
+export function seedAsk(promptId: string, answers: AskAnswers, page: number, focus: boolean, open = focus): void {
+  const picks: Record<string, string[]> = {}
+  for (const [id, a] of Object.entries(answers)) picks[id] = Array.isArray(a) ? [...a] : [a]
+  seeds.set(promptId, { page, picks, open: open || focus, focus })
+}
+
+/** The seed for a question card as it opens; it's used once. */
+export function takeAskSeed(promptId: string): AskSeed | undefined {
+  const seed = seeds.get(promptId)
+  seeds.delete(promptId)
+  return seed
+}
+
+/** A card's starting flow: fresh, or where the sheet left it. */
+export function openingAskFlow(key: number | string | null, seed: AskSeed | undefined): AskFlow {
+  return seed ? { ...freshAskFlow(key), page: seed.page, picks: seed.picks } : freshAskFlow(key)
+}
+
+/** Questions you minimised or opened, by prompt id, so a card keeps that as you come and go. */
+const minimised = new Map<string, boolean>()
+
+export function rememberAskMinimised(promptId: string, value: boolean): void {
+  minimised.set(promptId, value)
+  if (minimised.size > 50) minimised.delete(minimised.keys().next().value!)
+}
+
+/** Opening a thread doesn't throw a waiting question over it: this long after the box opens, a card is new. */
+export const ASK_OPENING_MS = 3000
+
+/**
+ * Whether a card starts minimised: open when Needs you sent you here to answer it; else as you left it;
+ * minimised when it was already waiting as the thread opened; open when it arrives while you're here.
+ */
+export function opensMinimised(promptId: string, open: boolean, sinceOpenMs: number): boolean {
+  const remembered = minimised.get(promptId)
+  if (open) return false
+  if (remembered !== undefined) return remembered
+  return sinceOpenMs < ASK_OPENING_MS
+}
 
 export type AskStep = { kind: 'stay' } | { kind: 'page'; flow: AskFlow; input: string } | { kind: 'send'; answers: AskAnswers }
 

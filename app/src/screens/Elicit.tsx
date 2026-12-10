@@ -1,12 +1,10 @@
 import { useState } from 'react'
-import { ScrollView, ScrollViewContent, TextInput, View } from 'nitro-ui-renderer'
+import { View } from 'nitro-ui-renderer'
 import { useRoute } from 'nitro-ui-navigation'
 import { useNav, type Routes } from '../navigation'
 import { useApp, useStore } from '../store/context'
 import { useTheme } from '../theme'
-import { Button } from '../ui/Button'
-import { Screen } from '../ui/Screen'
-import { Tap } from '../ui/Tap'
+import { GlassChip, GlassField, GlassKey, PageLabel, Sheet } from '../ui/Page'
 import { Txt } from '../ui/Txt'
 import { schemaFields } from './elicit-schema'
 
@@ -37,50 +35,43 @@ export function ElicitScreen() {
     }
   }
 
+  const server = typeof prompt?.server === 'string' ? prompt.server : 'A tool'
   return (
-    <Screen edges={['bottom']}>
-      <ScrollView layout={{ flex: 1 }}>
-        <ScrollViewContent layout={{ padding: t.space.gutter, gap: t.space.lg }}>
-          <Txt variant="caption" tone="textDim">{typeof prompt?.server === 'string' ? prompt.server : 'A tool'} asks</Txt>
-          <Txt variant="read" tone="bright">{typeof prompt?.message === 'string' ? prompt.message : 'This request has been answered.'}</Txt>
-          {fields.map((f) => (
-            <View key={f.name} layout={{ gap: t.space.xs }}>
-              <Txt variant="meta" tone="text" fontWeight="medium">{`${f.title}${f.required ? '' : ' (optional)'}`}</Txt>
-              {f.description ? <Txt variant="caption" tone="textDim">{f.description}</Txt> : null}
-              {f.type === 'boolean' || f.options ? (
-                <View layout={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
-                  {(f.options ?? ['Yes', 'No']).map((o) => {
-                    const v = f.type === 'boolean' ? o === 'Yes' : o
-                    const on = values[f.name] === v
-                    return (
-                      <Tap key={o} onPress={() => setValues({ ...values, [f.name]: v })} label={o} selected={on} layout={{ paddingHorizontal: t.space.md, justifyContent: 'center' }} style={{ background: on ? t.c.washStrong : t.c.wash, cornerRadius: t.radius.control }}>
-                        <Txt variant="body" tone="text">{o}</Txt>
-                      </Tap>
-                    )
-                  })}
-                </View>
-              ) : (
-                <TextInput
-                  placeholder={f.title}
-                  onTextChanged={(c) => setValues((v) => ({ ...v, [f.name]: c.text }))}
-                  layout={{ paddingHorizontal: t.space.sm }}
-                  style={{ background: t.c.field, cornerRadius: t.radius.control }}
-                />
-              )}
-            </View>
-          ))}
-          {error && <Txt variant="meta" tone="error">{error}</Txt>}
-        </ScrollViewContent>
-      </ScrollView>
-      {prompt && (
-        <View layout={{ padding: t.space.gutter, gap: t.space.sm }}>
-          <Button label="Send" kind="primary" onPress={() => void answer('accept')} disabled={missing} size="lg" />
+    <Sheet
+      title="REQUEST"
+      footer={
+        prompt && (
           <View layout={{ flexDirection: 'row', gap: t.space.sm }}>
-            <Button label="Decline" onPress={() => void answer('decline')} size="lg" layout={{ flex: 1 }} />
-            <Button label="Not now" kind="text" onPress={() => void answer('cancel')} size="lg" layout={{ flex: 1 }} />
+            <GlassKey label="Not now" onPress={() => void answer('cancel')} />
+            <GlassKey label="Decline" onPress={() => void answer('decline')} />
+            <GlassKey label="Send" onPress={() => void answer('accept')} disabled={missing} flex />
+          </View>
+        )
+      }
+    >
+      <View layout={{ paddingHorizontal: t.space.gutter, gap: t.space.xs }}>
+        <Txt variant="meta" tone="textDim">{`${server} asks`}</Txt>
+        <Txt variant="read" tone="bright">{typeof prompt?.message === 'string' ? prompt.message : 'This request has been answered.'}</Txt>
+      </View>
+      {fields.map((f) => (
+        <View key={f.name}>
+          <PageLabel>{`${f.title}${f.required ? '' : ' (optional)'}`}</PageLabel>
+          <View layout={{ paddingHorizontal: t.space.gutter, gap: t.space.sm }}>
+            {f.description ? <Txt variant="meta" tone="textDim">{f.description}</Txt> : null}
+            {f.type === 'boolean' || f.options ? (
+              <View layout={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
+                {(f.options ?? ['Yes', 'No']).map((o) => {
+                  const v = f.type === 'boolean' ? o === 'Yes' : o
+                  return <GlassChip key={o} label={o} on={values[f.name] === v} onPress={() => setValues({ ...values, [f.name]: v })} />
+                })}
+              </View>
+            ) : (
+              <GlassField placeholder={f.title} onChange={(text) => setValues((v) => ({ ...v, [f.name]: text }))} />
+            )}
           </View>
         </View>
-      )}
-    </Screen>
+      ))}
+      {error && <Txt variant="meta" tone="error" layout={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.md }}>{error}</Txt>}
+    </Sheet>
   )
 }

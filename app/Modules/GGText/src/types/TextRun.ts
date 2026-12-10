@@ -19,6 +19,11 @@ export interface TextRun {
   firstIndent?: number
   /** Its paragraph's line height as a multiple of the font size, instead of the view's. */
   leading?: number
+  /**
+   * An agent named in the text: the run draws as a chip, this face then its name. The face's circles
+   * fit a 16-point box: x, y and radius in points, then 0xRRGGBB, four numbers each.
+   */
+  face?: number[]
   /** A heading's level, for assistive tech. */
   heading?: number
 }

@@ -3,7 +3,7 @@ import type { TextRun } from 'app-ggtext'
 import type { Run } from '../markdown/parse'
 
 /** Markdown runs (plus optional colours) as GGText runs. */
-export function toTextRuns(runs: readonly (Run & { color?: string })[], scale = 1): TextRun[] {
+export function toTextRuns(runs: readonly (Run & { color?: string; face?: number[] })[], scale = 1): TextRun[] {
   return runs.map((r) => ({
     text: r.text,
     bold: r.bold ?? false,
@@ -13,6 +13,7 @@ export function toTextRuns(runs: readonly (Run & { color?: string })[], scale = 
     scale,
     ...(r.color ? { color: processColor(r.color) } : {}),
     ...(r.link ? { link: r.link } : {}),
+    ...(r.face ? { face: r.face } : {}),
   }))
 }
 

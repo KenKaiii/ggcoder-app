@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { PlayCritter, PlayCritterBody, PlayCritterEars, PlayCritterEyes } from '../wire/protocol'
-import { dotFrame, dotGrid, eyesFor, GRID, motionFor, placeDots, shine, spriteFor, toneColor, type CritterMood } from './dot-critter'
+import { dotFrame, dotGrid, eyesFor, faceCanvas, GRID, motionFor, PART, partsFor, placeDots, pose, REST_POSE, shine, spriteFor, toneColor, type CritterMood, type CritterMotion } from './dot-critter'
 
 const BODIES: PlayCritterBody[] = ['wide', 'round', 'tall', 'diamond', 'gem']
 const EARS: PlayCritterEars[] = ['cat', 'round', 'horn', 'antenna', 'none']
@@ -59,7 +59,8 @@ describe('frames', () => {
 
   test('it moves: it hops when it needs you, and blinks at rest', () => {
     const top = (f: ReturnType<typeof dotGrid>) => Math.min(...f.map((d) => d.y))
-    expect(top(dotFrame(pip, 64, 'needs', 1.32, false))).toBeLessThan(top(dotFrame(pip, 64, 'needs', 0, false)))
+    const highest = Math.min(...Array.from({ length: 240 }, (_, i) => top(dotFrame(pip, 64, 'needs', i / 10, false))))
+    expect(highest).toBeLessThan(top(dotGrid(pip, 64, 'needs')) - 3)
     // The plain idle habit blinks 88% into its seven-second cycle: the eyes close to a line, so more dots light.
     expect(dotFrame(pip, 20, 'idle', 6.16, false).length).toBeGreaterThan(dotFrame(pip, 20, 'idle', 0.5, false).length)
   })
@@ -86,24 +87,92 @@ describe('frames', () => {
 })
 
 describe('placeDots', () => {
-  // Regression: faces drew 1.4× their box, so ears, sides and hops were cut off by whatever held them.
-  test('every circle of every face, in every mood, frame and hop, stays inside its box', () => {
+  // Regression: faces drew 1.4× their box, so ears and sides were cut off by whatever held them.
+  test('every circle of every face at rest, in every mood, stays inside its box', () => {
     for (const size of [16, 24, 36, 52, 100])
       for (const body of BODIES)
         for (const ears of EARS)
-          for (const eyes of EYES.slice(0, 3))
+          for (const mood of MOODS) {
+            const placed = placeDots(dotGrid({ body, ears, eyes: 'normal', tint: 'sky' }, size, mood), size, '#5aa9ff')
+            for (let i = 0; i < placed.length; i += 4) {
+              const [x, y, r] = [placed[i]!, placed[i + 1]!, placed[i + 2]!]
+              expect(x - r).toBeGreaterThanOrEqual(-0.001)
+              expect(x + r).toBeLessThanOrEqual(size + 0.001)
+              expect(y - r).toBeGreaterThanOrEqual(-0.001)
+              expect(y + r).toBeLessThanOrEqual(size + 0.001)
+            }
+          }
+  })
+
+  // The desktop's leaps and squashes reach past the box: the canvas is the box plus that reach, so none is cut off.
+  test('every circle of every face, in every mood, frame, gait and leap, stays inside its canvas', () => {
+    for (const size of [16, 36, 100])
+      for (const body of BODIES)
+        for (const ears of EARS)
+          for (const eyes of EYES.slice(0, 1))
             for (const mood of MOODS) {
               const c = { body, ears, eyes, tint: 'sky' as const }
-              for (let t = 0; t < 8; t += 0.3)
-                for (const variant of [0, 2]) {
-                  const placed = placeDots(dotFrame(c, size, mood, t, false, { variant, phase: 0, speed: 1 }), size, '#5aa9ff')
+              const cv = faceCanvas(size)
+              for (let t = 0; t < 16; t += 0.17)
+                for (const variant of [0, 1, 2]) {
+                  const placed = placeDots(dotFrame(c, size, mood, t, false, { variant, phase: variant * 3.3, speed: 1 }), size, '#5aa9ff', cv.left, cv.top)
                   for (let i = 0; i < placed.length; i += 4) {
                     const [x, y, r] = [placed[i]!, placed[i + 1]!, placed[i + 2]!]
-                    if (x - r < -0.001 || x + r > size + 0.001 || y - r < -0.001 || y + r > size + 0.001)
+                    if (x - r < -0.001 || x + r > cv.width + 0.001 || y - r < -0.001 || y + r > cv.height + 0.001)
                       throw new Error(`${body}/${ears}/${eyes} ${mood} at ${size}pt, t ${t}: circle at ${x.toFixed(1)},${y.toFixed(1)} r ${r.toFixed(1)}`)
                   }
                 }
             }
+  })
+})
+
+describe('pose (the desktop dot-critter.test.ts)', () => {
+  /** Every frame of `secs` at 60fps for one critter's motion. */
+  const frames = (mood: CritterMood, m: CritterMotion, secs: number) => Array.from({ length: Math.round(secs * 60) }, (_, i) => pose(mood, i / 60, false, m))
+  const seeds = ['fern', 'pip', 'moss', 'juno', 'rook', 'wren', 'kit', 'bo', 'ash', 'lux', 'oak', 'ivy'].map(motionFor)
+
+  test('marches while working: one foot up at a time, the body riding each step', () => {
+    const march = seeds.find((m) => m.variant % 3 === 0)!
+    const all = frames('working', march, 9)
+    expect(all.some((f) => f.footL < -1 && f.footR === 0 && f.lift < -0.5)).toBe(true)
+    expect(all.some((f) => f.footR < -1 && f.footL === 0)).toBe(true)
+    // Now and then it stops for a beat.
+    expect(all.some((f) => f === REST_POSE)).toBe(true)
+  })
+
+  test('crouches before it hops when it needs you, then squashes as it lands', () => {
+    for (const m of seeds.slice(0, 4)) {
+      const all = frames('needs', m, 24)
+      const top = all.reduce((best, f, i) => (f.lift < all[best]!.lift ? i : best), 0)
+      expect(all[top]!.lift).toBeLessThan(-3)
+      expect(all.slice(Math.max(0, top - 20), top).some((f) => f.lift === 0 && f.sy < 0.95 && f.sx > 1)).toBe(true)
+      expect(all.slice(top, top + 30).some((f) => f.sy < 0.92)).toBe(true)
+      expect(all.some((f) => f.ears > 0.5)).toBe(true)
+    }
+  })
+
+  test('leaps higher when done than its hops when asking', () => {
+    const low = (mood: CritterMood) => Math.min(...seeds.flatMap((m) => frames(mood, m, 15).map((f) => f.lift)))
+    expect(low('done')).toBeLessThan(low('needs') - 1)
+  })
+
+  test('holds still under reduced motion and when failed', () => {
+    expect(pose('done', 0.8, true)).toEqual(REST_POSE)
+    expect(pose('failed', 0.8, false)).toEqual(REST_POSE)
+  })
+
+  test('splits a critter into feet, body and ears', () => {
+    const c = { body: 'round', ears: 'cat' } as const
+    const parts = partsFor(c)
+    const sprite = spriteFor(c)
+    const bare = spriteFor({ body: 'round', ears: 'none' })
+    const seen = new Set<number>()
+    for (let i = 0; i < GRID * GRID; i++) {
+      if (!sprite[i]) continue
+      seen.add(parts[i]!)
+      if (!bare[i]) expect(parts[i]).toBe(PART.ears)
+    }
+    expect([...seen].sort()).toEqual([PART.body, PART.ears, PART.footL, PART.footR])
   })
 })
 

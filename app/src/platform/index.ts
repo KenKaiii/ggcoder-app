@@ -1,9 +1,10 @@
 // The app's door to GGPlatform (Modules/GGPlatform): secure random bytes,
-// the Keychain, ggcoder:// links, the QR scanner, pickers, haptics, clipboard, recordings.
-import { Clipboard, DeepLinks, Haptics, Keychain, Picker, Player, Scanner, SecureRandom } from 'app-ggplatform'
-import type { HapticKind, PickedFile } from 'app-ggplatform'
+// the Keychain, ggcoder:// links, the QR scanner, camera access, pickers, haptics, clipboard, recordings.
+import { Linking } from 'nitro-ui-core'
+import { Clipboard, DeepLinks, Haptics, Keychain, Permissions, Picker, Player, Scanner, SecureRandom, Viewer } from 'app-ggplatform'
+import type { HapticKind, PermissionState, PickedFile } from 'app-ggplatform'
 
-export type { HapticKind, PickedFile }
+export type { HapticKind, PermissionState, PickedFile }
 
 export function randomBytes(count: number): Uint8Array {
   return new Uint8Array(SecureRandom.bytes(count))
@@ -24,15 +25,23 @@ export function onDeepLink(listener: (url: string) => void): () => void {
 }
 
 export const scanQR = (prompt: string): Promise<string | undefined> => Scanner.scanQR(prompt)
+
+/** Where camera access stands. It is the one permission the app asks for: photos and files come through the system's pickers. */
+export const cameraAccess = (): PermissionState => Permissions.camera()
+/** Shows the system's camera prompt if it hasn't been answered, then says where access stands. */
+export const requestCamera = (): Promise<PermissionState> => Permissions.requestCamera()
+/** The app's own page in Settings, where a refused permission is turned back on. */
+export const openAppSettings = (): void => void Linking.openURL('app-settings:').catch(() => {})
+/** Each time the app comes back to the front (say, from Settings); returns an unsubscribe. */
+export function onAppActive(listener: () => void): () => void {
+  const id = Permissions.addActiveListener(listener)
+  return () => Permissions.removeActiveListener(id)
+}
 export const pickPhotos = (limit: number): Promise<PickedFile[]> => Picker.pickPhotos(limit)
 export const pickFiles = (limit: number, maxBytes: number): Promise<PickedFile[]> => Picker.pickFiles(limit, maxBytes)
 
-let hapticsOn = true
-export function setHapticsEnabled(on: boolean): void {
-  hapticsOn = on
-}
 export function haptic(kind: HapticKind): void {
-  if (hapticsOn) Haptics.play(kind)
+  Haptics.play(kind)
 }
 
 export const clipboard = {
@@ -47,4 +56,9 @@ export const player = {
   remove: (name: string): void => Player.remove(name),
   play: (name: string, title: string): Promise<void> => Player.play(name, title),
   clear: (): void => Player.clear(),
+}
+
+/** Images (data:image/… URLs) full screen from `index`: pinch to zoom, swipe between them; resolves when closed. */
+export function showImages(images: string[], titles: string[], index: number): Promise<void> {
+  return Viewer.show(images, titles, index)
 }

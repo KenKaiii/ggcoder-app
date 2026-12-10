@@ -128,9 +128,25 @@ export class DemoLink implements LinkLike {
         this.emit(opts.session ?? '', 'run_stopped', { source: 'phone' })
         this.emit(opts.session ?? '', 'run_end', {})
         return ok({ ok: true })
+      case 'POST /new-session':
+        this.emit(opts.session ?? '', 'session_reset', {})
+        return ok({ ok: true })
       case 'POST /play/answer':
         this.answered()
         return ok({ ok: true })
+    }
+    if (method === 'GET' && /^\/play\/channels\/[^/]+\/memory$/.test(route)) {
+      const at = (daysAgo: number) => new Date(this.clock.now() - daysAgo * 86_400_000).toISOString()
+      return ok({
+        channel: [
+          { id: 'm1', text: 'Ship behind a feature flag first.', kind: 'rule', createdAt: at(20), confirmedAt: at(3) },
+          { id: 'm2', text: 'The pricing page shows Free, Pro and Team.', kind: 'decision', createdAt: at(9), confirmedAt: at(9) },
+          { id: 'm3', text: 'Login errors come from setError running after the redirect.', kind: 'lesson', createdAt: at(40), confirmedAt: at(40) },
+        ],
+        shared: [{ id: 's1', text: 'Your name is Ken. You work in Sydney time.', kind: 'fact', createdAt: at(60), confirmedAt: at(2) }],
+        channelMax: 40,
+        sharedMax: 20,
+      })
     }
     if (method === 'POST' && route.startsWith('/ask/')) {
       if (opts.session === 'demo:site') this.answered()

@@ -59,11 +59,20 @@ final class HybridRichText: HybridRichTextSpec {
       color: .gg(color) ?? .label, linkColor: .gg(linkColor) ?? .link,
       codeBackground: .gg(codeBackground) ?? .clear, monoFont: monoFont)
     let text = NSMutableAttributedString()
+    var chips: [MentionChip] = []
     for run in runs {
-      text.append(NSAttributedString(string: run.text, attributes: run.attributes(style)))
+      if let face = run.face, !run.text.isEmpty {
+        let (name, chip) = MentionChip.text(
+          run.text, attributes: run.attributes(style), dots: face, background: style.codeBackground, at: text.length)
+        text.append(name)
+        chips.append(chip)
+      } else {
+        text.append(NSAttributedString(string: run.text, attributes: run.attributes(style)))
+      }
     }
     let old = view.attributedText?.string ?? ""
     view.attributedText = text
+    view.chips = chips
     // Only new text inks: a new view's whole text, or what follows the part the old text shares.
     let kept = hasText ? sharedPrefixLength(old as NSString, text.string as NSString) : 0
     view.dropInk(after: kept)

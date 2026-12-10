@@ -1,12 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
-import { ScrollView, ScrollViewContent, Text, TextInput, View, type TextInputRef, type ViewRef } from 'nitro-ui-renderer'
-import { AccessibleView } from 'app-ggtext'
-import { haptic } from '../../platform'
-import { answeredText, askAllowsText, askOptions, askValueOf, togglePick } from '../../store/ask-flow'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { ScrollView, ScrollViewContent, Text, View, type ViewRef } from 'nitro-ui-renderer'
+import { FrostView } from 'app-ggtext'
+import { FROST_REACH } from '../../ui/FloatingHead'
+import { answeredText, askOptions, askValueOf } from '../../store/ask-flow'
 import type { AskOption, AskQuestion, AskUserPrompt, Item } from '../../store/types'
 import { useTheme } from '../../theme'
 import { over } from '../../theme/tokens'
-import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/Icon'
 import { Tap } from '../../ui/Tap'
 import { Txt } from '../../ui/Txt'
@@ -36,7 +35,7 @@ function OptionRow({ index, option, on, multi, onPress }: { index: number; optio
       layout={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingHorizontal: 10, paddingVertical: 11, borderWidth: 1 }}
       style={{ cornerRadius: t.radius.key, borderColor: on ? t.c.textMuted : CLEAR, ...(on ? { background: t.c.wash } : {}) }}
     >
-      <View layout={{ width: 22, height: 22, alignItems: 'center', justifyContent: 'center', borderWidth: 1 }} style={{ cornerRadius: t.radius.inline, borderColor: on ? t.c.textMuted : t.c.border }}>
+      <View layout={{ width: 22, height: 22, marginTop: 2, alignItems: 'center', justifyContent: 'center', borderWidth: 1 }} style={{ cornerRadius: t.radius.inline, borderColor: on ? t.c.textMuted : t.c.border }}>
         <Text font={t.mono} fontSize={11} lineHeight={14} color={on ? t.c.text : t.c.textDim}>{index < 9 ? String(index + 1) : ''}</Text>
       </View>
       <View layout={{ flex: 1, gap: 2, paddingTop: 1 }}>
@@ -69,12 +68,26 @@ export interface AskPanelProps {
   deferred?: boolean | undefined
   kenLeft?: string | undefined
   maxHeight: number
+  /** Only the question's line shows, which opens it again. */
+  minimised: boolean
+  onMinimise: (minimised: boolean) => void
   onPick: (value: string) => void
-  onClose: () => void
+  /** Skips the question; without it (a Play question) the card has no close key. */
+  onClose?: (() => void) | undefined
+  /** Back and Next or Submit, along the card's foot. */
+  footer: React.ReactNode
 }
 
-/** The open question, at the top of the message box (desktop AskPanel). Free text and Next/Submit stay in the box below. */
-export function AskPanel({ prompt, page, picks, deferred, kenLeft, maxHeight, onPick, onClose }: AskPanelProps) {
+/** The card's header (QUESTION and its keys) and foot (Back, Next or Submit): the options scroll under both. */
+const HEAD = 44
+const FOOT = 48
+
+/**
+ * The open question, at the top of the message box (desktop AskPanel). The options scroll under the
+ * header and the foot, which frost what runs under them as the chat's header does. Minimised, it's one
+ * line that opens it again; everything stays mounted, so the change animates.
+ */
+export function AskPanel({ prompt, page, picks, deferred, kenLeft, maxHeight, minimised, onMinimise, onPick, onClose, footer }: AskPanelProps) {
   const t = useTheme()
   const total = prompt.questions.length
   const q = prompt.questions[Math.min(page, total - 1)]
@@ -82,49 +95,77 @@ export function AskPanel({ prompt, page, picks, deferred, kenLeft, maxHeight, on
   const body = useRef<ViewRef>(null)
   const [bodyHeight, setBodyHeight] = useState(() => 80 + askOptions(q ?? { id: '', question: '', kind: 'text' }).length * 48)
   const shape = `${prompt.id}:${page}:${deferred ? 1 : 0}:${kenLeft ?? ''}`
-  useEffect(() => {
+  // Measured before it's drawn, so the card never shows at the estimate first; laid out late, a tick later.
+  useLayoutEffect(() => {
+    const measure = () => Math.ceil(body.current?.getFrame().height ?? 0)
+    const h = measure()
+    if (h > 0) return setBodyHeight(h)
     const id = setTimeout(() => {
-      const h = Math.ceil(body.current?.getFrame().height ?? 0)
-      if (h > 0) setBodyHeight(h)
+      const later = measure()
+      if (later > 0) setBodyHeight(later)
     }, 0)
     return () => clearTimeout(id)
   }, [shape])
   if (!q) return null
-  const HEAD = 24
+  const open = Math.max(0, Math.min(bodyHeight, maxHeight - HEAD - FOOT))
   const note = (text: string) => <Txt variant="meta" tone="textSecondary">{text}</Txt>
+  const fill = { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 } as const
   return (
-    <View layout={{ paddingHorizontal: t.space.sm, paddingTop: t.space.xs }}>
-      <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, minHeight: 24 }}>
-        <Txt variant="caption" tone="textMuted" fontWeight="semibold">QUESTION</Txt>
-        {total > 1 && (
-          <AccessibleView isElement label={`Question ${page + 1} of ${total}`}>
-            <Badge text={`${page + 1}/${total}`} />
-          </AccessibleView>
-        )}
-        <View layout={{ flex: 1 }} />
-        <Tap onPress={onClose} label="Close without answering" hint="The agent carries on without an answer" layout={{ width: 44, height: 44, marginVertical: -10, marginRight: -10, alignItems: 'center', justifyContent: 'center' }}>
-          <View layout={{ width: 24, height: 24, alignItems: 'center', justifyContent: 'center' }} style={{ cornerRadius: t.radius.key }}>
-            <Icon name="close" size={14} tone="textDim" />
-          </View>
-        </Tap>
+    <View layout={{ height: minimised ? HEAD : HEAD + open + FOOT, overflow: 'hidden' }}>
+      <View layout={fill} style={{ opacity: minimised ? 0 : 1 }}>
+        <ScrollView layout={{ flex: 1 }}>
+          <ScrollViewContent>
+            <View layout={{ paddingTop: HEAD, paddingBottom: FOOT, paddingHorizontal: t.space.sm }}>
+              <View ref={body} layout={{ paddingBottom: t.space.md, gap: t.space.xs }}>
+                {deferred ? note('The agent went on with its best guess. Your answer still reaches it.') : null}
+                {kenLeft !== undefined ? note(kenLeft ? `Ken left this one for you: ${kenLeft}` : 'Ken left this one for you.') : null}
+                <Txt variant="read" tone="text" fontWeight="medium" lineHeight={21}>{q.question}</Txt>
+                {q.detail ? <Txt variant="body" tone="textMuted">{q.detail}</Txt> : null}
+                {q.kind === 'multi' ? <Txt variant="body" tone="textMuted">Select one or more options.</Txt> : null}
+                <View layout={{ marginTop: t.space.sm }}>
+                  <OptionList q={q} picks={picks} onPick={onPick} />
+                </View>
+              </View>
+            </View>
+          </ScrollViewContent>
+        </ScrollView>
       </View>
-      <View layout={{ height: Math.max(0, Math.min(bodyHeight, maxHeight - HEAD - t.space.xs)) }}>
-      <ScrollView layout={{ flex: 1 }}>
-        <ScrollViewContent>
-          <View ref={body} layout={{ paddingTop: t.space.sm, paddingBottom: t.space.md, gap: t.space.xs }}>
-          {deferred ? note('The agent went on with its best guess. Your answer still reaches it.') : null}
-          {kenLeft !== undefined ? note(kenLeft ? `Ken left this one for you: ${kenLeft}` : 'Ken left this one for you.') : null}
-          <Txt variant="read" tone="text" fontWeight="medium" lineHeight={21}>{q.question}</Txt>
-          {q.detail ? <Txt variant="body" tone="textMuted">{q.detail}</Txt> : null}
-          {q.kind === 'multi' ? <Txt variant="body" tone="textMuted">Select one or more options.</Txt> : null}
-          <View layout={{ marginTop: t.space.sm }}>
-            <OptionList q={q} picks={picks} onPick={onPick} />
-          </View>
-          </View>
-        </ScrollViewContent>
-      </ScrollView>
+      <View layout={{ position: 'absolute', top: 0, left: 0, right: 0, height: HEAD }}>
+        <FrostView edge="top" tint={t.c.field} layout={{ position: 'absolute', top: 0, left: 0, right: 0, height: HEAD + FROST_REACH }} />
+        <View layout={{ flexDirection: 'row', alignItems: 'center', height: HEAD, paddingLeft: t.space.sm }}>
+          <Tap
+            onPress={() => onMinimise(!minimised)}
+            label={minimised ? `Question${total > 1 ? ` ${page + 1} of ${total}` : ''}: ${q.question}` : 'Minimise the question'}
+            hint={minimised ? 'Shows the question and its answers' : 'Keeps it as one line above the message box'}
+            expanded={!minimised}
+            layout={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: t.space.sm, height: HEAD, paddingRight: onClose ? 0 : t.space.sm }}
+          >
+            <Txt variant="caption" tone="textMuted" fontWeight="semibold">QUESTION</Txt>
+            {total > 1 && <Badge text={`${page + 1}/${total}`} />}
+            <View layout={{ flex: 1 }} style={{ opacity: minimised ? 1 : 0 }}>
+              <Txt variant="body" tone="text" numberOfLines={1}>{q.question}</Txt>
+            </View>
+            <View style={{ rotate: minimised ? 180 : 0 }}>
+              <Icon name="chevronDown" size={16} tone="textMuted" />
+            </View>
+          </Tap>
+          {onClose && (
+            <View layout={{ width: minimised ? 0 : 44, overflow: 'hidden' }} style={{ opacity: minimised ? 0 : 1 }}>
+              <Tap onPress={onClose} disabled={minimised} label="Close without answering" hint="The agent carries on without an answer" layout={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name="close" size={14} tone="textDim" />
+              </Tap>
+            </View>
+          )}
+        </View>
       </View>
-      <View layout={{ height: 1, marginHorizontal: -t.space.sm }} style={{ background: t.c.hairline }} />
+      <View
+        layout={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: FOOT, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: t.space.sm, paddingHorizontal: t.space.xs }}
+        style={{ opacity: minimised ? 0 : 1 }}
+        isUserInteractionEnabled={!minimised}
+      >
+        <FrostView edge="bottom" tint={t.c.field} layout={{ position: 'absolute', left: 0, right: 0, bottom: 0, top: -FROST_REACH }} />
+        {footer}
+      </View>
     </View>
   )
 }
@@ -139,69 +180,6 @@ export function AskLine({ item }: { item: Extract<Item, { kind: 'ask' }> }) {
       <View layout={{ paddingHorizontal: t.space.md + 2, paddingVertical: t.space.sm + 2 }} style={{ background: over(t.c.wash, t.c.panel), cornerRadius: t.radius.bubble }}>
         <Txt variant="read" tone="textSecondary">{answeredText(item.prompt, item.answers, item.answeredBy)}</Txt>
       </View>
-    </View>
-  )
-}
-
-const shown = (answer: string | string[] | undefined) => (answer === undefined ? '' : Array.isArray(answer) ? answer.join(', ') : answer)
-
-/** A question answered where there's no composer (the Needs you sheet): a tap answers a single choice; a multi-select or own words take a key. */
-export function QuestionOptions({ q, answer, locked, onAnswer }: { q: AskQuestion; answer: string | string[] | undefined; locked: boolean; onAnswer: (a: string | string[]) => void }) {
-  const t = useTheme()
-  const [picks, setPicks] = useState<string[]>(Array.isArray(answer) ? answer : answer !== undefined ? [answer] : [])
-  const [other, setOther] = useState(q.kind === 'text')
-  const [otherText, setOtherText] = useState('')
-  const field = useRef<TextInputRef>(null)
-  const multi = q.kind === 'multi'
-
-  const pick = (value: string) => {
-    if (locked) return
-    haptic('selection')
-    const next = togglePick(q, picks, value)
-    setPicks(next)
-    if (!multi) onAnswer(value)
-  }
-  const submitOther = () => {
-    const v = otherText.trim()
-    if (v) onAnswer(multi ? [...picks, v] : v)
-  }
-
-  return (
-    <View layout={{ gap: t.space.xs }}>
-      <Txt variant="read" tone="text" fontWeight="medium" lineHeight={21}>{q.question}</Txt>
-      {q.detail ? <Txt variant="body" tone="textMuted">{q.detail}</Txt> : null}
-      {locked ? (
-        <Txt variant="body" tone="textSecondary">{shown(answer) || 'No answer'}</Txt>
-      ) : (
-        <View layout={{ gap: t.space.sm, marginTop: t.space.xs }}>
-          <OptionList q={q} picks={picks} onPick={pick} />
-          {askAllowsText(q) && !other && (
-            <Tap onPress={() => setOther(true)} label="Answer in your own words" layout={{ paddingHorizontal: 10, justifyContent: 'center' }}>
-              <Txt variant="body" tone="textSecondary">Something else…</Txt>
-            </Tap>
-          )}
-          {other && (
-            <View layout={{ gap: t.space.sm }}>
-              <TextInput
-                ref={field}
-                multiline
-                placeholder="Your answer"
-                onTextChanged={(c) => setOtherText(c.text)}
-                layout={{ minHeight: 44, maxHeight: 120, paddingHorizontal: t.space.sm }}
-                style={{ background: t.c.field, cornerRadius: t.radius.key }}
-              />
-              <View layout={{ alignItems: 'flex-end' }}>
-                <Button label="Answer" kind="primary" size="sm" onPress={submitOther} disabled={!otherText.trim()} />
-              </View>
-            </View>
-          )}
-          {multi && picks.length > 0 && !other && (
-            <View layout={{ alignItems: 'flex-end' }}>
-              <Button label={`Answer with ${picks.length}`} kind="primary" size="sm" onPress={() => onAnswer(picks)} />
-            </View>
-          )}
-        </View>
-      )}
     </View>
   )
 }

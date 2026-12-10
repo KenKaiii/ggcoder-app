@@ -949,6 +949,13 @@ export function reduceSession(prev: SessionView, e: SessionEvent, now: number): 
 
 // ── Local actions (the phone's own optimistic rows) ──
 
+/** Your late answer to a question the agent moved on from: it joins the chat as your message, without starting a send. */
+export function addAnswerMessage(prev: SessionView, text: string, now: number): SessionView {
+  const draft = new Draft(prev)
+  draft.push({ kind: 'user', id: draft.nextId(), text, at: now, ...(prev.running ? { queued: true } : {}) })
+  return draft.s
+}
+
 /** The user's message, shown at once; `queued` while a run is working. */
 export function addUserMessage(
   prev: SessionView,

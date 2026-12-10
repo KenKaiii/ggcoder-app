@@ -10,6 +10,7 @@ export function channel(over: Partial<PlayChannelState> = {}): PlayChannelState 
     about: {},
     watch: { ci: true, pr: true },
     projectWatch: {},
+    allowSteps: [],
     leadSessionPath: '/s/lead.jsonl',
     createdAt: '2026-01-01',
     dir: '/h/.gg/play/channels/web',

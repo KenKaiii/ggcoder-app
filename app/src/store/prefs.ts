@@ -1,17 +1,14 @@
-// The phone's own settings (theme, motion, haptics), kept with MMKV. Nothing
-// secret lives here: the pairing is in the Keychain.
+// The phone's own settings (the theme), kept with MMKV. Nothing secret lives
+// here: the pairing is in the Keychain. Motion follows the phone's Reduce
+// Motion setting; haptics are always on.
 import { useSyncExternalStore } from 'react'
 import { MMKV } from 'nitro-mmkv'
 import { A11y } from 'app-ggtext'
-import { setHapticsEnabled } from '../platform'
 
 export type ThemePref = 'system' | 'dark' | 'light'
-export type MotionPref = 'system' | 'reduced'
 
 export interface Prefs {
   theme: ThemePref
-  motion: MotionPref
-  haptics: boolean
 }
 
 const storage = new MMKV({ id: 'gg-prefs' })
@@ -19,17 +16,11 @@ const listeners = new Set<() => void>()
 
 function read(): Prefs {
   const theme = storage.getString('theme')
-  const motion = storage.getString('motion')
-  return {
-    theme: theme === 'dark' || theme === 'light' ? theme : 'system',
-    motion: motion === 'reduced' ? 'reduced' : 'system',
-    haptics: storage.getBoolean('haptics') ?? true,
-  }
+  return { theme: theme === 'dark' || theme === 'light' ? theme : 'system' }
 }
 
 let current = read()
 let systemReduced = A11y.isReduceMotionEnabled()
-setHapticsEnabled(current.haptics)
 A11y.addReduceMotionListener((on) => {
   systemReduced = on
   current = { ...current }
@@ -39,7 +30,6 @@ A11y.addReduceMotionListener((on) => {
 export function setPref<K extends keyof Prefs>(key: K, value: Prefs[K]): void {
   storage.set(key, value)
   current = { ...current, [key]: value }
-  if (key === 'haptics') setHapticsEnabled(value as boolean)
   for (const l of [...listeners]) l()
 }
 
@@ -52,10 +42,10 @@ export function usePrefs(): Prefs {
   return useSyncExternalStore(subscribe, () => current)
 }
 
-/** Motion is off when the system's Reduce Motion is on, or the app's setting asks. */
+/** Motion is off while the phone's Reduce Motion is on. */
 export function useReducedMotion(): boolean {
-  const prefs = usePrefs()
-  return prefs.motion === 'reduced' || systemReduced
+  usePrefs()
+  return systemReduced
 }
 
-export const motionReduced = (): boolean => current.motion === 'reduced' || systemReduced
+export const motionReduced = (): boolean => systemReduced

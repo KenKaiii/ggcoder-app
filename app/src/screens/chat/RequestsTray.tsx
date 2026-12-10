@@ -1,32 +1,41 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { View } from 'nitro-ui-renderer'
 import { useNav } from '../../navigation'
 import { useApp, useStore } from '../../store/context'
 import { coderCritter, folderName, quickAnswers, trayRequests, type PlayTrayPlace } from '../../store/play'
 import { useTheme } from '../../theme'
 import type { PlayRequest } from '../../wire/protocol'
-import { Button } from '../../ui/Button'
+import { Button, Glass } from '../../ui/Button'
 import { DotFace } from '../../ui/DotFace'
 import { Glyph } from '../../ui/Glyph'
 import { Icon } from '../../ui/Icon'
 import { Tap } from '../../ui/Tap'
 import { Txt } from '../../ui/Txt'
 import { useRememberedToggle } from '../../ui/remembered'
+import { useOpenRequest } from '../open-request'
 
 /** Rows the strip shows before pointing at the Needs you sheet: the composer keeps its room. */
 const TRAY_ROWS = 3
 
 /** One to-do (desktop .play-tq): a 24pt face, the question on one line with who asked under it, small keys on the right. */
-function TrayRow({ face, title, who, children }: { face: ReactNode; title: string; who: string; children: ReactNode }) {
+function TrayRow({ face, title, who, onView, children }: { face: ReactNode; title: string; who: string; /** The words open the question where it was asked. */ onView?: () => void; children: ReactNode }) {
   const t = useTheme()
+  // The width is the basis: room for the words; the keys drop under them only when both don't fit.
+  const room = { flexGrow: 1, flexShrink: 1, width: 140, paddingVertical: t.space.xs, justifyContent: 'center' } as const
+  const words = (
+    <>
+      <Txt variant="body" tone="text" fontWeight="medium" numberOfLines={1}>{title}</Txt>
+      <Txt variant="meta" tone="textMuted" numberOfLines={1}>{who}</Txt>
+    </>
+  )
   return (
     <View layout={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 10, paddingLeft: t.space.xs, minHeight: 44 }}>
       <View layout={{ width: 24, alignItems: 'center' }}>{face}</View>
-      {/* The width is the basis: room for the words; the keys drop under them only when both don't fit. */}
-      <View layout={{ flexGrow: 1, flexShrink: 1, width: 140, paddingVertical: t.space.xs }}>
-        <Txt variant="body" tone="text" fontWeight="medium" numberOfLines={1}>{title}</Txt>
-        <Txt variant="meta" tone="textMuted" numberOfLines={1}>{who}</Txt>
-      </View>
+      {onView ? (
+        <Tap onPress={onView} label={`View ${who}'s question: ${title}`} hint="Shows it where it was asked" layout={room}>{words}</Tap>
+      ) : (
+        <View layout={room}>{words}</View>
+      )}
       <View layout={{ flexDirection: 'row', gap: t.space.sm, marginLeft: 'auto' }}>{children}</View>
     </View>
   )
@@ -47,14 +56,13 @@ export function RequestsTray({ sessionKey, place, sessionId }: NeedsYouStripProp
   const t = useTheme()
   const nav = useNav()
   const store = useStore()
+  const openRequest = useOpenRequest()
   const play = useApp((s) => s.play)
   const view = useApp((s) => s.sessions[sessionKey]?.view)
   const [open, setOpen] = useRememberedToggle('play-requests-tray', true)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const items = view?.items
-  const openAsks = useMemo(() => (items ?? []).flatMap((i) => (i.kind === 'ask' && !i.sent && !i.cancelled ? [i.prompt.id] : [])), [items])
-  const requests = trayRequests(play?.requests ?? [], place, sessionId, openAsks)
+  const requests = trayRequests(play?.requests ?? [], place, sessionId)
   const plan = view?.planReview ? 1 : 0
   const elicit = view?.mcpElicit ? 1 : 0
   const total = requests.length + plan + elicit
@@ -68,18 +76,14 @@ export function RequestsTray({ sessionKey, place, sessionId }: NeedsYouStripProp
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
       .finally(() => setBusy(null))
   }
-  // See it where it was asked: another thread opens; this thread's own goes to the sheet.
-  const viewRequest = (request: PlayRequest) => {
-    const channel = play?.channels.find((c) => c.id === request.channelId)
-    if (!channel || request.sessionId === sessionId) nav.push('NeedsYou')
-    else if (request.project && request.sessionPath) void store.openCoder(channel, { project: request.project, sessionPath: request.sessionPath })
-    else void store.openCaptain(channel)
-  }
+  // See it where it was asked: its thread opens with the question card open.
+  const viewRequest = openRequest
   const count = `${total} request${total === 1 ? '' : 's'}`
   const more = requests.length - TRAY_ROWS
 
   return (
-    <View layout={{ overflow: 'hidden' }} style={{ background: t.c.field, cornerRadius: t.radius.composer }}>
+    <View layout={{ overflow: 'hidden' }} style={{ cornerRadius: t.radius.composer }}>
+      <Glass radius={t.radius.composer} />
       <Tap
         onPress={() => setOpen(!open)}
         label={`Needs you, ${count}`}
@@ -114,8 +118,7 @@ export function RequestsTray({ sessionKey, place, sessionId }: NeedsYouStripProp
             const quick = first && request.questions.length === 1 ? quickAnswers(first) : null
             const sending = busy === request.askId
             return (
-              <TrayRow key={`${request.sessionId}:${request.askId}`} face={critter ? <DotFace critter={critter} size={24} mood="needs" /> : <Glyph status="ask" />} title={first?.question ?? 'A question'} who={who}>
-                <Button label="View" size="sm" onPress={() => viewRequest(request)} hint={`Shows ${who}'s question where it was asked`} />
+              <TrayRow key={`${request.sessionId}:${request.askId}`} face={critter ? <DotFace critter={critter} size={24} mood="needs" /> : <Glyph status="ask" />} title={first?.question ?? 'A question'} who={who} onView={() => viewRequest(request)}>
                 {quick &&
                   first &&
                   quick.map((q) => (
@@ -132,7 +135,6 @@ export function RequestsTray({ sessionKey, place, sessionId }: NeedsYouStripProp
           {error && <Txt variant="meta" tone="error" layout={{ paddingHorizontal: t.space.xs }}>{`Couldn't answer: ${error}`}</Txt>}
         </View>
       )}
-      <View layout={{ height: 1, marginHorizontal: -t.space.xs }} style={{ background: t.c.border }} />
     </View>
   )
 }

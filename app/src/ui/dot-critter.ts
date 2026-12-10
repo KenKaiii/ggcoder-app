@@ -301,7 +301,7 @@ function hsh(a: number, b: number): number {
 
 /**
  * How one critter moves: its own idle habit, speed and place in the cycle, so a row of them never
- * moves in step (DotCritter's CritterMotion, without the desktop's hover reactions).
+ * moves in step (DotCritter's CritterMotion, without the desktop's hover reactions: a phone has no hover).
  */
 export interface CritterMotion {
   readonly variant: number
@@ -399,6 +399,135 @@ export function bodyLift(st: CritterMood, t0: number, still: boolean, m: Critter
   return 0
 }
 
+/** Which rig part each dot belongs to, so feet, body and ears can move on their own (desktop PART). */
+export const PART = { body: 0, ears: 1, footL: 2, footR: 3 } as const
+const parts = new Map<string, Uint8Array>()
+
+export function partsFor(c: Pick<PlayCritter, 'body' | 'ears'>): Uint8Array {
+  const key = `${c.body}/${c.ears}`
+  const cached = parts.get(key)
+  if (cached) return cached
+  const full = spriteFor(c)
+  const bare = spriteFor({ body: c.body, ears: 'none' })
+  let foot = GRID - 1
+  while (foot > 0 && !rowSpan(bare, foot)) foot--
+  const out = new Uint8Array(GRID * GRID)
+  for (let y = 0; y < GRID; y++)
+    for (let x = 0; x < GRID; x++) {
+      const i = y * GRID + x
+      if (!full[i]) continue
+      out[i] = !bare[i] ? PART.ears : y === foot ? (x < GRID / 2 ? PART.footL : PART.footR) : PART.body
+    }
+  parts.set(key, out)
+  return out
+}
+
+/**
+ * Where a critter's parts are this frame, in viewBox units (the desktop's pose): the body's lift and
+ * sideways lean, its squash and stretch from the feet (sx, sy), how far the ears trail it, and each
+ * foot's own height. It crouches before it jumps, stretches on the way up, squashes as it lands, and
+ * the ears catch up a beat late.
+ */
+export interface Pose {
+  readonly lift: number
+  readonly shift: number
+  readonly sx: number
+  readonly sy: number
+  readonly ears: number
+  readonly footL: number
+  readonly footR: number
+}
+export const REST_POSE: Pose = { lift: 0, shift: 0, sx: 1, sy: 1, ears: 0, footL: 0, footR: 0 }
+/** 0 at rest, 1 at the top of one swing (p 0 to 1). */
+const swing = (p: number): number => 0.5 - 0.5 * Math.cos(p * 2 * Math.PI)
+
+/** Which loop of a `period`-second cycle it is on, and how far through it. */
+function cycle(t: number, period: number): { n: number; p: number } {
+  const n = Math.floor(t / period)
+  return { n, p: t / period - n }
+}
+
+/** A dice roll of its own for loop `n` (0 to 1): each critter, and each loop, times its hops and pauses differently. */
+function roll(m: CritterMotion, n: number, salt: number): number {
+  return hsh(Math.floor(m.phase * 7919) + salt * 104729, n)
+}
+
+/** One jump inside a loop: crouch from `s`, up to `h` units high, land with a squash, a small bounce, settled by `s + 0.34 * d`. */
+function jump(p: number, s: number, h: number, d = 1): Pose {
+  const k = (x: number): number => s + x * d
+  if (p < s || p > k(0.36)) return REST_POSE
+  const lift = seg(p, [[s, 0], [k(0.08), 0], [k(0.16), -h], [k(0.24), 0], [k(0.28), -h * 0.27], [k(0.32), 0], [k(0.36), 0]])
+  const sy = seg(p, [[s, 1], [k(0.08), 0.9], [k(0.12), 1.08], [k(0.18), 1], [k(0.24), 0.88], [k(0.3), 1], [k(0.36), 1]])
+  const ears = seg(p, [[s, 0], [k(0.08), 0], [k(0.14), 1.4], [k(0.2), -1.2], [k(0.26), 0.8], [k(0.34), 0], [k(0.36), 0]])
+  return { lift, shift: 0, sx: 2 - sy, sy, ears, footL: lift, footR: lift }
+}
+
+/** The first pose of the two that isn't at rest. */
+const either = (a: Pose, b: Pose): Pose => (a === REST_POSE ? b : a)
+
+export function pose(st: CritterMood, t0: number, still: boolean, m: CritterMotion = PLAIN_MOTION): Pose {
+  if (still || st === 'failed') return REST_POSE
+  const t = t0 * m.speed + m.phase
+  switch (st) {
+    case 'working': {
+      const { n, p } = cycle(t, 0.9)
+      // Now and then it stops for a beat, looking about, then carries on.
+      if (roll(m, n, 1) < 0.2) return REST_POSE
+      const r = swing(p * 2)
+      // Its own gait: a bounce on both feet, a waddle side to side, or a march.
+      if (m.variant % 3 === 1) {
+        const lift = -1.5 * r
+        const sy = 1 + 0.05 * r - 0.07 * swing(p * 2 + 0.5) * (1 - r)
+        return { lift, shift: 0, sx: 2 - sy, sy, ears: 0.8 * swing(p * 2 - 0.15), footL: lift, footR: lift }
+      }
+      const sy = 1 + 0.03 * r
+      return {
+        lift: -1.2 * r,
+        shift: m.variant % 3 === 2 ? 0.9 * Math.sin(p * 2 * Math.PI) : 0,
+        sx: 2 - sy,
+        sy,
+        ears: 0.7 * swing(p * 2 - 0.18),
+        footL: p < 0.5 ? -2 * Math.sin(p * 2 * Math.PI) : 0,
+        footR: p >= 0.5 ? -2 * Math.sin((p - 0.5) * 2 * Math.PI) : 0,
+      }
+    }
+    case 'needs': {
+      // Waits, then hops up at you: when, how high and how many times changes every loop.
+      const { n, p } = cycle(t, 2.4)
+      const a = roll(m, n, 2)
+      if (a < 0.2) {
+        // This time it only perks its ears.
+        const s = 0.4 + 0.3 * roll(m, n, 3)
+        return { ...REST_POSE, ears: seg(p, [[0, 0], [s, 0], [s + 0.05, -1.4], [s + 0.12, 0.6], [s + 0.2, 0], [1, 0]]) }
+      }
+      const h = 6 * (0.7 + 0.45 * roll(m, n, 4))
+      if (a > 0.72) {
+        const s = 0.18 + 0.12 * roll(m, n, 3)
+        return either(jump(p, s, h * 0.8), jump(p, s + 0.36, h))
+      }
+      return jump(p, 0.3 + 0.32 * roll(m, n, 3), h)
+    }
+    case 'done': {
+      // A big slow leap, sometimes a little one after: heights and timing its own each loop.
+      const { n, p } = cycle(t, 2.6)
+      const h = 8 * (0.8 + 0.35 * roll(m, n, 5))
+      const s = 0.04 + 0.12 * roll(m, n, 6)
+      const big = jump(p, s, h, 1.25)
+      return roll(m, n, 7) < 0.6 ? either(big, jump(p, s + 0.48, h * 0.4, 0.8)) : big
+    }
+    case 'asleep': {
+      const b = swing(t / 4.6)
+      return { ...REST_POSE, sx: 1 + 0.03 * b, sy: 1 - 0.05 * b }
+    }
+    default: {
+      // Idle: a slow breath into its feet, plus its own habit's hop.
+      const b = swing(t / 3.4)
+      const lift = bodyLift(st, t0, still, m)
+      return { ...REST_POSE, lift, sx: 1 + 0.025 * b, sy: 1 - 0.035 * b, footL: lift, footR: lift }
+    }
+  }
+}
+
 /**
  * How bright one dot is in its mood's shine: a gloss lit from the top left on every critter, plus each
  * mood's own light moving over it (a sweep while working, a passing glint at rest, a ripple when it
@@ -439,12 +568,15 @@ export interface Dot {
 
 /**
  * One frame of the desktop's drawDots at `t` seconds, as circles in the order they paint: the body's
- * dots, a bead's highlight on each when the face is big, and a catchlight in each open eye. Its bob
- * (bodyLift) is snapped to whole cells.
+ * dots, a bead's highlight on each when the face is big, and a catchlight in each open eye. The dots
+ * stay round; `pose` moves their places (hops, squash and stretch, steps, trailing ears). The desktop's
+ * faint shadow under the feet is left out: this canvas has no transparency.
  */
 export function dotFrame(c: PlayCritter, size: number, st: CritterMood, t: number, still: boolean, m: CritterMotion = PLAIN_MOTION): Dot[] {
   const S = spriteFor(c)
   const H = shadeFor(c)
+  const Pm = partsFor(c)
+  const P = pose(st, t, still, m)
   const eyes = eyesFor(c)
   const L = (eyes.left + eyes.w / 2) * CELL
   const R = (eyes.left + eyes.w + eyes.gap + eyes.w / 2) * CELL
@@ -459,7 +591,6 @@ export function dotFrame(c: PlayCritter, size: number, st: CritterMood, t: numbe
   const segs = eyeSegs(L, R, eyeY, st)
   const sdx = Math.round(e.dx / CELL)
   const sdy = Math.round(e.dy / CELL)
-  const lift = Math.round(bodyLift(st, t, still, m) / CELL) * CELL
   const lit = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < GRID && y < GRID && S[y * GRID + x] === 1
   /** 0: not an eye; 1: the eye's dark; 2: its catchlight, top left. */
   const eyeCell = (gx: number, gy: number): 0 | 1 | 2 => {
@@ -477,17 +608,25 @@ export function dotFrame(c: PlayCritter, size: number, st: CritterMood, t: numbe
     }
     return 0
   }
+  // Squash and stretch scale from the feet (y 30).
+  const place = (u: number, v: number, part: number): [number, number] => {
+    const x = 16 + (u - 16) * P.sx
+    if (part === PART.footL) return [x, v + P.footL]
+    if (part === PART.footR) return [x, v + P.footR]
+    return [x + P.shift, 30 + (v - 30) * P.sy + P.lift + (part === PART.ears ? P.ears : 0)]
+  }
   const out: Dot[] = []
   for (let gy = 0; gy < GRID; gy++)
     for (let gx = 0; gx < GRID; gx++) {
       if (!lit(gx, gy)) continue
-      const u = (gx + 0.5) * CELL
-      const v = (gy + 0.5) * CELL + lift
+      const u0 = (gx + 0.5) * CELL
+      const v0 = (gy + 0.5) * CELL
+      const [u, v] = place(u0, v0, Pm[gy * GRID + gx] ?? PART.body)
       const eye = open ? eyeCell(gx, gy) : 0
       // A catchlight makes the eye look back at you, not a hole cut through.
       if (eye === 2 && bead) out.push({ x: u, y: v, r: rad * 0.62, tone: 1.7 })
       if (eye) continue
-      if (!open && nearSegs(u, v - lift, segs, CELL * 0.62)) continue
+      if (!open && nearSegs(u0, v0, segs, CELL * 0.62)) continue
       if (st === 'failed' && hsh(gx, gy) > 0.8) continue
       // Rounded: the rim falls off into shade, the top left catches the light.
       const rim = Math.min(1, (H[gy * GRID + gx] ?? 0) * 1.25)
@@ -510,20 +649,32 @@ export function toneColor(hex: string, I: number): number {
 }
 
 /**
- * The part of the 32-unit viewBox every face can reach: columns 1 to 14, from the ears' top row (2) less
- * the highest hop (two cells) down to the feet (row 14). Scaled into a box, no face draws outside it,
- * and every face stands on the same line.
+ * The part of the 32-unit viewBox a standing face fills: columns 1 to 14, from two cells over the ears'
+ * top row (2) down to the feet (row 14). Scaled into a box, a face at rest draws inside it and every
+ * face stands on the same line; a leap or a squash reaches past it (FACE_REACH).
  */
 export const FACE_VIEW = { x: 1 * CELL, y: 0, w: 14 * CELL, h: 15 * CELL } as const
 
-/**
- * Circles as the native canvas takes them (x, y, radius in points, 0xRRGGBB), with the reachable part
- * of the viewBox (FACE_VIEW: ears, feet and the highest hop) scaled into the box and centred in it.
- */
-export function placeDots(dots: readonly Dot[], size: number, tint: string): number[] {
+/** How far past its box a moving face reaches, in viewBox units: a leap's height over it, a squash's width beside it. */
+export const FACE_REACH = { up: 8, side: 3 } as const
+
+/** The canvas a face draws on: its box and its reach around it. `left` and `top` are where the box sits in it (points). */
+export function faceCanvas(size: number): { width: number; height: number; left: number; top: number } {
   const k = size / Math.max(FACE_VIEW.w, FACE_VIEW.h)
-  const x0 = (size - FACE_VIEW.w * k) / 2 - FACE_VIEW.x * k
-  const y0 = (size - FACE_VIEW.h * k) / 2 - FACE_VIEW.y * k
+  const left = Math.ceil(FACE_REACH.side * k)
+  const top = Math.ceil(FACE_REACH.up * k)
+  return { width: size + 2 * left, height: size + top, left, top }
+}
+
+/**
+ * Circles as the native canvas takes them (x, y, radius in points, 0xRRGGBB), with the standing part
+ * of the viewBox (FACE_VIEW: ears and feet) scaled into the box and centred in it. `ox`, `oy` shift
+ * them to where the box sits in a bigger canvas (faceCanvas).
+ */
+export function placeDots(dots: readonly Dot[], size: number, tint: string, ox = 0, oy = 0): number[] {
+  const k = size / Math.max(FACE_VIEW.w, FACE_VIEW.h)
+  const x0 = ox + (size - FACE_VIEW.w * k) / 2 - FACE_VIEW.x * k
+  const y0 = oy + (size - FACE_VIEW.h * k) / 2 - FACE_VIEW.y * k
   const out: number[] = []
   for (const d of dots) out.push(x0 + d.x * k, y0 + d.y * k, d.r * k, toneColor(tint, d.tone))
   return out

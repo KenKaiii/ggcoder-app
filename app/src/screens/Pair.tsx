@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { View } from 'nitro-ui-renderer'
+import { View, type ViewProps } from 'nitro-ui-renderer'
 import { Platform } from 'nitro-ui-core'
+import { A11y, AccessibleView } from 'app-ggtext'
 import { clipboard, haptic, onDeepLink, scanQR } from '../platform'
 import { DemoLink } from '../demo/demo-link'
 import { demoTarget } from '../demo/threads'
@@ -8,48 +9,50 @@ import { DEV } from '../debug/dev'
 import { linkDeps } from '../store/boot'
 import { useStore } from '../store/context'
 import { useTheme } from '../theme'
-import { Button } from '../ui/Button'
-import { Notice } from '../ui/Notice'
-import { Screen } from '../ui/Screen'
+import { NotePill } from '../ui/LinkPill'
 import { Txt } from '../ui/Txt'
 import { PhoneLink, parsePairing, type Credentials } from '../wire/link'
+import { pairNote } from './onboarding-flow'
 
-type Step =
+export type PairState =
   | { kind: 'idle' }
   | { kind: 'pairing'; machine: string }
   | { kind: 'failed'; message: string }
+  | { kind: 'paired'; machine: string }
 
 const PHONE_NAME = Platform.OS === 'android' ? 'Android phone' : 'iPhone'
 
 /**
- * First run: scan the code the desktop shows (Settings › Remote › Phone),
- * paste it, or open its link. Pairing keeps a key in the Keychain.
+ * Pairing with a computer: scan the code the desktop shows (Settings › Remote › Phone), paste it, or open
+ * its link. It listens for links from the moment onboarding opens, and `onStart` says one has come in.
+ * Pairing keeps a key in the Keychain.
  */
-export function PairScreen({ reason }: { reason: string | null }) {
-  const t = useTheme()
+export function usePairing(reason: string | null, onStart: () => void) {
   const store = useStore()
-  const [step, setStep] = useState<Step>(reason ? { kind: 'failed', message: reason } : { kind: 'idle' })
+  const [state, setState] = useState<PairState>(reason ? { kind: 'failed', message: reason } : { kind: 'idle' })
   const active = useRef<PhoneLink | null>(null)
 
   const pair = useCallback(
     (code: string) => {
+      onStart()
       let payload
       try {
         payload = parsePairing(code, Date.now())
       } catch (err) {
         haptic('error')
-        setStep({ kind: 'failed', message: err instanceof Error ? err.message : String(err) })
+        setState({ kind: 'failed', message: err instanceof Error ? err.message : String(err) })
         return
       }
       active.current?.stop()
       const link = PhoneLink.pair(linkDeps, payload, PHONE_NAME, Platform.OS)
       active.current = link
-      setStep({ kind: 'pairing', machine: payload.name })
+      setState({ kind: 'pairing', machine: payload.name })
       const offPaired = link.onPaired((creds: Credentials) => {
         haptic('success')
         offPaired()
         offStatus()
         active.current = null
+        setState({ kind: 'paired', machine: payload.name })
         store.adoptPairing(creds, link)
       })
       const offStatus = link.onStatus((s) => {
@@ -58,18 +61,20 @@ export function PairScreen({ reason }: { reason: string | null }) {
         offPaired()
         offStatus()
         active.current = null
-        setStep({ kind: 'failed', message: link.reason ?? "Your computer didn't accept this code." })
+        setState({ kind: 'failed', message: link.reason ?? "Your computer didn't accept this code." })
       })
       link.start()
     },
-    [store],
+    [store, onStart],
   )
 
   const demo = useCallback(
     (url?: string) => {
       active.current?.stop()
       active.current = null
-      store.startDemo(new DemoLink())
+      const link = new DemoLink()
+      setState({ kind: 'paired', machine: link.machine.name })
+      store.startDemo(link)
       const target = url ? demoTarget(url) : null
       if (target) void store.openSession({ ...target, mode: 'code' })
     },
@@ -92,14 +97,14 @@ export function PairScreen({ reason }: { reason: string | null }) {
       const code = await scanQR('Point the camera at the code on your computer.')
       if (code) pair(code)
     } catch (err) {
-      setStep({ kind: 'failed', message: err instanceof Error ? err.message : String(err) })
+      setState({ kind: 'failed', message: err instanceof Error ? err.message : String(err) })
     }
   }
 
   const paste = () => {
     const text = clipboard.get()
     if (!text) {
-      setStep({ kind: 'failed', message: 'The clipboard is empty. Copy the link from your computer first.' })
+      setState({ kind: 'failed', message: 'Nothing to paste. Copy the link first.' })
       return
     }
     pair(text)
@@ -108,33 +113,50 @@ export function PairScreen({ reason }: { reason: string | null }) {
   const cancel = () => {
     active.current?.stop()
     active.current = null
-    setStep({ kind: 'idle' })
+    setState({ kind: 'idle' })
   }
 
-  const pairing = step.kind === 'pairing'
+  return { state, scan, paste, cancel, demo }
+}
+
+/** How the pairing is going, as the app's floating pill: it comes with a code, stays on a failure, and leaves when there's nothing to say. */
+export function PairPill({ state, layout }: { state: PairState; layout: NonNullable<ViewProps['layout']> }) {
+  const t = useTheme()
+  const note = pairNote(state)
+  const [shown, setShown] = useState(note)
+  const [leaving, setLeaving] = useState(false)
+  const text = note?.text ?? null
+  const mood = note?.mood ?? null
+  useEffect(() => {
+    if (note) {
+      A11y.announce(note.text)
+      setShown(note)
+      setLeaving(false)
+      return
+    }
+    setLeaving(true)
+    const gone = setTimeout(() => {
+      setShown(null)
+      setLeaving(false)
+    }, t.motion.mediumMs)
+    return () => clearTimeout(gone)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text, mood, t.motion.mediumMs])
+  if (!shown) return null
+  return <NotePill note={shown} leaving={leaving} layout={layout} />
+}
+
+/** Onboarding's Pair step: where to find the code. How the pairing is going is the pill's to say. */
+export function PairContent() {
+  const t = useTheme()
   return (
-    <Screen>
-      <View layout={{ flex: 1, paddingHorizontal: t.space.gutter, justifyContent: 'center', gap: t.space.xxl }}>
-        <View layout={{ gap: t.space.sm }}>
-          <Txt variant="large" tone="bright">Pair with your computer</Txt>
-          <Txt variant="read" tone="textSecondary">
-            On your computer, open GG Coder, go to Settings › Remote › Phone, and choose Show code.
-          </Txt>
-        </View>
-        {pairing && <Notice status="run" text={`Pairing with ${step.machine}…`} tone="text" />}
-        {step.kind === 'failed' && <Notice status="bad" text={step.message} tone="error" />}
-      </View>
-      <View layout={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.lg, gap: t.space.md }}>
-        {pairing ? (
-          <Button label="Cancel" onPress={cancel} />
-        ) : (
-          <>
-            <Button label="Scan code" kind="primary" icon="camera" onPress={() => void scan()} size="lg" />
-            <Button label="Paste code" icon="paste" onPress={paste} size="lg" hint="Pairs with a link you copied from your computer" />
-            {DEV && <Button label="Open the demo" kind="text" onPress={() => demo()} hint="Sample channels and threads, no computer needed (development builds)" />}
-          </>
-        )}
-      </View>
-    </Screen>
+    <View layout={{ alignItems: 'center', gap: t.space.sm, width: '100%', maxWidth: 250 }}>
+      <AccessibleView isElement role="header" label="Pair with your computer">
+        <Txt variant="large" tone="bright" textAlign="center">Pair with your computer</Txt>
+      </AccessibleView>
+      <Txt variant="read" tone="textMuted" textAlign="center">
+        On your computer, open GG Coder, go to Settings › Remote › Phone, and choose Show code.
+      </Txt>
+    </View>
   )
 }

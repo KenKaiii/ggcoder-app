@@ -107,6 +107,12 @@ describe('AppStore', () => {
 
     await store.cancel(key)
     expect(pc.received.find((m) => m.t === 'req' && m.path === '/cancel')).toMatchObject({ body: { source: 'phone' } })
+
+    await store.newSession(key)
+    expect(pc.received.find((m) => m.t === 'req' && m.path === '/new-session')).toMatchObject({ session: 'sid1' })
+    pc.send(pc.live().at(-1)!, { t: 'evt', session: 'sid1', type: 'session_reset', data: { sessionPath: '/s/b.jsonl' } })
+    await until(() => store.getState().sessions[key]!.view.items.length === 0)
+    expect(store.getState().sessions[key]!.sessionPath).toBe('/s/b.jsonl')
   })
 
   test('reopens its sessions by file after the computer comes back', async () => {

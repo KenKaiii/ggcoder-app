@@ -8,12 +8,31 @@ import type { IconName } from '../../ui/icons'
 import { Tap } from '../../ui/Tap'
 import { Txt } from '../../ui/Txt'
 
-const PAD = 12
+export const CARD_PAD = 12
+const PAD = CARD_PAD
 
 /** A hairline across the card, edge to edge. */
-const Rule = () => {
+export const CardRule = () => {
   const t = useTheme()
   return <View layout={{ height: 1 }} style={{ background: t.c.hairline }} />
+}
+const Rule = CardRule
+
+/** A card's shell (desktop .chat-card): a wash with a hairline ring. */
+export function CardBox({ children }: { children: ReactNode }) {
+  const t = useTheme()
+  return <View layout={{ borderWidth: 1, overflow: 'hidden' }} style={{ background: t.c.wash, borderColor: t.c.hairline, cornerRadius: t.radius.panel }}>{children}</View>
+}
+
+/** A card's foot: what state it's in on the left, its small keys on the right. */
+export function CardFoot({ children, actions }: { children?: ReactNode; actions?: ReactNode }) {
+  const t = useTheme()
+  return (
+    <View layout={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: t.space.sm, paddingLeft: PAD, paddingRight: t.space.sm, minHeight: 44 }}>
+      <View layout={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1, paddingVertical: t.space.sm }}>{children}</View>
+      {actions ? <View layout={{ flexDirection: 'row', gap: t.space.sm, marginLeft: 'auto' }}>{actions}</View> : null}
+    </View>
+  )
 }
 
 /** A link in a card's head or a folded line: the reading face, with a 44pt hit around it. */
@@ -44,7 +63,7 @@ export function ChatCard({ label, head, title, foot, children }: ChatCardProps) 
   const t = useTheme()
   return (
     <AccessibleView label={label} layout={{ marginVertical: t.space.xs }}>
-      <View layout={{ borderWidth: 1, overflow: 'hidden' }} style={{ background: t.c.wash, borderColor: t.c.hairline, cornerRadius: t.radius.panel }}>
+      <CardBox>
         <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, minHeight: 36, paddingHorizontal: PAD, paddingVertical: t.space.sm }}>
           <Icon name={head.icon} size={14} tone="textSecondary" />
           <Text font={t.mono} fontSize={12} lineHeight={16} color={t.c.textSecondary} numberOfLines={1}>{head.ref}</Text>
@@ -68,7 +87,7 @@ export function ChatCard({ label, head, title, foot, children }: ChatCardProps) 
             </View>
           </>
         )}
-      </View>
+      </CardBox>
     </AccessibleView>
   )
 }

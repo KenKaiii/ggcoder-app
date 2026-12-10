@@ -6,6 +6,21 @@ final class RichTextView: UITextView, UITextViewDelegate {
   var heat: UIColor = .systemOrange
   fileprivate var inkWords: [InkWord] = []
   fileprivate var inkLink: CADisplayLink?
+  private var chipsView: MentionChipsView?
+  /// Agents named in the text, drawn as chips behind their names.
+  var chips: [MentionChip] = [] {
+    didSet {
+      if chips.isEmpty, chipsView == nil { return }
+      let layer = chipsView ?? {
+        let made = MentionChipsView(frame: bounds)
+        made.textView = self
+        insertSubview(made, at: 0)
+        chipsView = made
+        return made
+      }()
+      layer.chips = chips
+    }
+  }
 
   init() {
     super.init(frame: .zero, textContainer: nil)
@@ -23,6 +38,14 @@ final class RichTextView: UITextView, UITextViewDelegate {
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    guard let chipsView else { return }
+    if chipsView.frame != bounds { chipsView.frame = bounds }
+    // The text may have wrapped anew: the chips follow it.
+    chipsView.setNeedsDisplay()
+  }
 
   // Link taps on iOS 17+; older systems keep the default tap behaviour.
   @available(iOS 17.0, *)

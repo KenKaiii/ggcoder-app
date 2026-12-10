@@ -145,6 +145,8 @@ export const type = {
   read: 15,
   title: 16,
   large: 20,
+  /** The app's name on the Welcome screen: big, at medium weight. */
+  display: 38,
   /** Code blocks and tool output (Studio.css --code-size). */
   code: 13,
   /** Line heights as multiples of the size. */

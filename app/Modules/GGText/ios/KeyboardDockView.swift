@@ -32,6 +32,8 @@ final class KeyboardDockView: UIView {
   }()
   private lazy var outsideTapRules = OutsideTapRules(dock: self)
   private weak var list: UICollectionView?
+  /// Told of every tap outside the dock, typing or not (an open question minimises).
+  var onTapOutside: (() -> Void)?
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -57,6 +59,7 @@ final class KeyboardDockView: UIView {
   // A taller or shorter dock (a second line, a question's card) moves the list's resting edge with it.
   override func layoutSubviews() {
     super.layoutSubviews()
+    letDragsPutKeyboardAway(in: self)
     guard under else { return }
     // A list that arrived after the dock (a session that was still opening) is covered as soon as it's found.
     guard let list = dockedList() else {
@@ -71,6 +74,16 @@ final class KeyboardDockView: UIView {
 
   fileprivate var focusedInput: UIView? { firstResponder(in: self) }
 
+  // Scrolling the dock's own lists (an open question's options) puts the keyboard away, so what it
+  // covered can be read. Not the field itself: dragging in the text you're typing keeps the keyboard.
+  private func letDragsPutKeyboardAway(in view: UIView) {
+    for child in view.subviews {
+      if child is UITextView || child is UITextField { continue }
+      if let scroll = child as? UIScrollView, scroll.keyboardDismissMode == .none { scroll.keyboardDismissMode = .onDrag }
+      letDragsPutKeyboardAway(in: child)
+    }
+  }
+
   private func firstResponder(in view: UIView) -> UIView? {
     if view.isFirstResponder { return view }
     for child in view.subviews {
@@ -81,6 +94,7 @@ final class KeyboardDockView: UIView {
 
   @objc private func tappedOutside() {
     _ = focusedInput?.resignFirstResponder()
+    onTapOutside?()
   }
 
 
@@ -165,6 +179,8 @@ extension KeyboardDockView {
     guard let parent = superview else { return nil }
     if let list, list.window != nil, list.isDescendant(of: parent) { return list }
     list = firstList(in: parent)
+    // Scrolling the chat puts the keyboard away, as in Messages.
+    if let list, list.keyboardDismissMode == .none { list.keyboardDismissMode = .onDrag }
     return list
   }
 
@@ -195,8 +211,8 @@ extension KeyboardDockView {
   }
 }
 
-/// When the outside tap counts: only while the dock's own input has the keyboard, only for touches
-/// outside the dock, and always alongside other gestures.
+/// When the outside tap counts: while the dock's own input has the keyboard or someone listens for it,
+/// only for touches outside the dock, and always alongside other gestures.
 private final class OutsideTapRules: NSObject, UIGestureRecognizerDelegate {
   private weak var dock: KeyboardDockView?
 
@@ -205,7 +221,7 @@ private final class OutsideTapRules: NSObject, UIGestureRecognizerDelegate {
   }
 
   func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-    return dock?.focusedInput != nil
+    return dock?.focusedInput != nil || dock?.onTapOutside != nil
   }
 
   func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {

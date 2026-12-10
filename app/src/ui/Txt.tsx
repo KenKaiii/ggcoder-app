@@ -2,7 +2,7 @@ import { Text, type TextProps } from 'nitro-ui-renderer'
 import { useTheme } from '../theme'
 import type { Palette } from '../theme/tokens'
 
-export type TxtVariant = 'caption' | 'meta' | 'body' | 'read' | 'title' | 'large'
+export type TxtVariant = 'caption' | 'meta' | 'body' | 'read' | 'title' | 'large' | 'display'
 
 export interface TxtProps extends Omit<TextProps, 'color' | 'fontSize' | 'font'> {
   variant?: TxtVariant
@@ -21,7 +21,7 @@ export function Txt({ variant = 'body', tone = 'text', mono = false, color, font
     <Text
       {...rest}
       fontSize={mono ? size - 1 : size}
-      {...(mono ? { font: t.mono } : { fontWeight: fontWeight ?? (variant === 'title' || variant === 'large' ? 'semibold' : 'regular') })}
+      {...(mono ? { font: t.mono } : { fontWeight: fontWeight ?? (variant === 'title' || variant === 'large' ? 'semibold' : variant === 'display' ? 'medium' : 'regular') })}
       lineHeight={lineHeight ?? Math.round(size * leading)}
       color={color ?? t.c[tone]}
     />

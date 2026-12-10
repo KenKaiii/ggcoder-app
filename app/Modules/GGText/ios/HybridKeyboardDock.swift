@@ -16,4 +16,10 @@ final class HybridKeyboardDock: HybridKeyboardDockSpec {
 
   var gap: Double = 0 { didSet { view.gap = CGFloat(gap) } }
   var under: Bool = false { didSet { view.under = under } }
+  var onTapOutside: (any Callback<(), Void>)? {
+    didSet {
+      let callback = onTapOutside
+      view.onTapOutside = callback.map { cb in { cb.callAndForget() } }
+    }
+  }
 }

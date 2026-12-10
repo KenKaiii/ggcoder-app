@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
-import { ScrollView, ScrollViewContent, View } from 'nitro-ui-renderer'
+import { View } from 'nitro-ui-renderer'
 import { useRoute } from 'nitro-ui-navigation'
 import { useNav, type Routes } from '../navigation'
 import { haptic } from '../platform'
 import { useApp, useStore } from '../store/context'
 import { useTheme } from '../theme'
-import { Button } from '../ui/Button'
+import { Glass } from '../ui/Button'
 import { Icon } from '../ui/Icon'
-import { SectionLabel } from '../ui/SectionLabel'
+import { GlassChip, GlassKey, PageLabel, Sheet } from '../ui/Page'
 import { Tap } from '../ui/Tap'
 import { Txt } from '../ui/Txt'
 import { modelLabel } from './chat/composer-logic'
@@ -63,74 +63,71 @@ export function ModelSheet() {
   const current = models?.find((m) => m.id === state?.model)
 
   return (
-    <View layout={{ flex: 1 }} style={{ background: t.c.raised }}>
-      <ScrollView layout={{ flex: 1 }}>
-        <ScrollViewContent layout={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.xl, paddingBottom: t.space.xxl, gap: t.space.lg }}>
-          <View layout={{ gap: t.space.xs }}>
-            <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
-              <ProviderMark provider={current?.provider ?? state?.provider ?? ''} endpoint={current?.endpoint} size={18} />
-              <Txt variant="title" tone="bright" layout={{ flexShrink: 1 }}>{models ? modelShortName(models, state?.model) : modelLabel(state?.model)}</Txt>
-            </View>
-            {running && <Txt variant="meta" tone="textDim">You can change the model and effort once this run finishes.</Txt>}
+    <Sheet title="MODEL">
+      <View layout={{ paddingHorizontal: t.space.gutter, gap: t.space.xs }}>
+        <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
+          <ProviderMark provider={current?.provider ?? state?.provider ?? ''} endpoint={current?.endpoint} size={18} />
+          <Txt variant="title" tone="bright" layout={{ flexShrink: 1 }}>{models ? modelShortName(models, state?.model) : modelLabel(state?.model)}</Txt>
+        </View>
+        {running && <Txt variant="meta" tone="textDim">You can change the model and effort once this run finishes.</Txt>}
+        {error && <Txt variant="meta" tone="error">{error}</Txt>}
+      </View>
+      {confirmPaid && (
+        <View layout={{ marginHorizontal: t.space.gutter, marginTop: t.space.md, padding: t.space.md, gap: t.space.md, overflow: 'hidden' }} style={{ cornerRadius: 22 }}>
+          <Glass radius={22} />
+          <Txt variant="read" tone="text">{`${confirmPaid.name} spends real money: ${confirmPaid.billing?.detail ?? ''}`}</Txt>
+          <View layout={{ flexDirection: 'row', gap: t.space.sm }}>
+            <GlassKey small label="Keep current" onPress={() => setConfirmPaid(null)} flex />
+            <GlassKey small label="Switch anyway" onPress={() => void pick(confirmPaid, true)} busy={busy === confirmPaid.id} flex />
           </View>
-          {error && <Txt variant="meta" tone="error">{error}</Txt>}
-          {confirmPaid && (
-            <View layout={{ padding: t.space.md, gap: t.space.sm }} style={{ background: t.c.panel, cornerRadius: t.radius.panel }}>
-              <Txt variant="meta" tone="text">{`${confirmPaid.name} spends real money: ${confirmPaid.billing?.detail ?? ''}`}</Txt>
-              <View layout={{ flexDirection: 'row', gap: t.space.sm }}>
-                <Button label="Keep current" onPress={() => setConfirmPaid(null)} layout={{ flex: 1 }} />
-                <Button label="Switch anyway" kind="primary" onPress={() => void pick(confirmPaid, true)} layout={{ flex: 1 }} />
-              </View>
-            </View>
-          )}
-          {levels.length > 0 && (
-            <View layout={{ gap: t.space.xs }}>
-              <SectionLabel>Thinking</SectionLabel>
-              <View layout={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
-                {[null, ...levels].map((l) => {
-                  const on = (state?.thinkingLevel ?? null) === l
-                  return (
-                    <Tap key={l ?? 'off'} onPress={() => void setEffort(l)} label={`Thinking ${thinkingLabel(l)}`} selected={on} disabled={running} layout={{ paddingHorizontal: t.space.lg, justifyContent: 'center', minHeight: 44 }} style={{ background: on ? t.c.washStrong : t.c.wash, cornerRadius: t.radius.pill }}>
-                      <Txt variant="body" tone={on ? 'bright' : 'textSecondary'} fontWeight={on ? 'semibold' : 'regular'}>{thinkingLabel(l)}</Txt>
-                    </Tap>
-                  )
-                })}
-              </View>
-            </View>
-          )}
-          {models === null && !error && <Txt variant="meta" tone="textDim">Loading models…</Txt>}
-          {groups.map((g) => (
-            <View key={g.key} layout={{ gap: 2 }}>
-              <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
-                <ProviderMark provider={g.provider} endpoint={g.models[0]?.endpoint} size={14} tone="plain" ink={t.c.textDim} />
-                <SectionLabel>{g.label}</SectionLabel>
-              </View>
-              {g.models.map((m) => {
-                const on = m.id === state?.model
-                const blocked = m.unavailable ?? (m.local && m.supportsTools === false ? "Can't use tools, so it can't run the agent" : undefined)
-                return (
-                  <Tap
-                    key={m.id}
-                    onPress={() => void pick(m)}
-                    label={`${m.name}${on ? ', current' : ''}${blocked ? `. ${blocked}` : ''}`}
-                    selected={on}
-                    disabled={!!blocked || running || busy !== null}
-                    layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingHorizontal: t.space.md, paddingVertical: t.space.xs, minHeight: 44 }}
-                    style={{ cornerRadius: t.radius.control, ...(on ? { background: t.c.washStrong } : {}) }}
-                  >
-                    <ProviderMark provider={m.provider} endpoint={m.endpoint} size={16} />
-                    <View layout={{ flex: 1 }}>
-                      <Txt variant="body" tone={on ? 'bright' : 'text'} fontWeight={on ? 'semibold' : 'regular'}>{shortModelName(m.name)}</Txt>
-                      {(blocked || m.billing || m.endpoint) && <Txt variant="caption" tone="textDim">{blocked ?? m.billing?.label ?? m.endpoint ?? ''}</Txt>}
-                    </View>
-                    {on && <Icon name="check" size={16} tone="bright" />}
-                  </Tap>
-                )
-              })}
-            </View>
-          ))}
-        </ScrollViewContent>
-      </ScrollView>
-    </View>
+        </View>
+      )}
+      {levels.length > 0 && (
+        <>
+          <PageLabel>Thinking</PageLabel>
+          <View layout={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm, paddingHorizontal: t.space.gutter }}>
+            {[null, ...levels].map((l) => (
+              <GlassChip key={l ?? 'off'} label={thinkingLabel(l)} on={(state?.thinkingLevel ?? null) === l} disabled={running} onPress={() => void setEffort(l)} />
+            ))}
+          </View>
+        </>
+      )}
+      {models === null && !error && <Txt variant="meta" tone="textDim" layout={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.lg }}>Loading models…</Txt>}
+      {groups.map((g) => (
+        <View key={g.key}>
+          <PageLabel icon={<ProviderMark provider={g.provider} endpoint={g.models[0]?.endpoint} size={14} tone="plain" ink={t.c.textDim} />}>{g.label}</PageLabel>
+          <View layout={{ paddingHorizontal: t.space.gutter, gap: 4 }}>
+            {g.models.map((m) => {
+              const on = m.id === state?.model
+              const blocked = m.unavailable ?? (m.local && m.supportsTools === false ? "Can't use tools, so it can't run the agent" : undefined)
+              const note = blocked ?? m.billing?.label ?? m.endpoint
+              return (
+                <Tap
+                  key={m.id}
+                  onPress={() => void pick(m)}
+                  label={`${m.name}${on ? ', current' : ''}${blocked ? `. ${blocked}` : ''}`}
+                  selected={on}
+                  haptic="selection"
+                  disabled={!!blocked || running || busy !== null}
+                  layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingHorizontal: t.space.md, paddingVertical: t.space.xs, minHeight: MODEL_ROW, overflow: 'hidden' }}
+                  style={{ cornerRadius: MODEL_ROW / 2 }}
+                >
+                  {on && <Glass radius={MODEL_ROW / 2} />}
+                  <ProviderMark provider={m.provider} endpoint={m.endpoint} size={16} />
+                  <View layout={{ flex: 1 }}>
+                    <Txt variant="read" tone={on ? 'bright' : blocked ? 'textDim' : 'text'} fontWeight={on ? 'semibold' : 'regular'}>{shortModelName(m.name)}</Txt>
+                    {note ? <Txt variant="caption" tone="textDim">{note}</Txt> : null}
+                  </View>
+                  {busy === m.id ? <Txt variant="meta" tone="textDim">Switching…</Txt> : on ? <Icon name="check" size={16} tone="bright" /> : null}
+                </Tap>
+              )
+            })}
+          </View>
+        </View>
+      ))}
+    </Sheet>
   )
 }
+
+/** A model's row: two lines tall, a capsule. */
+const MODEL_ROW = 52

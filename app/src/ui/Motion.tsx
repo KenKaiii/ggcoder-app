@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { AnimationCurve, View, type ViewProps, type ViewRef } from 'nitro-ui-renderer'
 import { useReducedMotion } from '../store/prefs'
 import { useTheme } from '../theme'
@@ -214,7 +214,7 @@ export function Show({ shown, layout, children }: { shown: boolean; layout?: Non
 const FLOAT_RISE = 8
 
 /** A floating pill: fades and rises in when mounted, sinks and fades when `leaving`. Instant under Reduce Motion. */
-export function Float({ leaving, children }: { leaving: boolean; children: ReactNode }) {
+export function Float({ leaving, layout, children }: { leaving: boolean; layout?: NonNullable<ViewProps['layout']>; children: ReactNode }) {
   const t = useTheme()
   const reduced = useReducedMotion()
   const ref = useRef<ViewRef>(null)
@@ -239,5 +239,71 @@ export function Float({ leaving, children }: { leaving: boolean; children: React
     const id = setTimeout(() => v.animate(t.motion.mediumMs / 1000, AnimationCurve.EaseOut, settle).startAnimation(), 0)
     return () => clearTimeout(id)
   }, [leaving, reduced, t.motion.mediumMs])
-  return <View ref={ref}>{children}</View>
+  return <View ref={ref} {...(layout ? { layout } : {})}>{children}</View>
+}
+
+/** How far swapped content sinks on its way out and rises on its way in. */
+const SWAP_RISE = 8
+
+/**
+ * A value that changes with a fade: what was showing sinks out, then the new value rises in. Draw `shown`
+ * (it trails the real value by the way out) inside the view that takes `ref`. Instant under Reduce Motion.
+ */
+export function useSwap<T>(value: T): { shown: T; ref: RefObject<ViewRef | null> } {
+  const t = useTheme()
+  const reduced = useReducedMotion()
+  const ref = useRef<ViewRef>(null)
+  const [shown, setShown] = useState(value)
+  const mounted = useRef(false)
+  const out = useRef(false)
+  useEffect(() => {
+    const v = ref.current
+    if (Object.is(value, shown)) {
+      // Changed back before the old value had gone: bring it back.
+      if (out.current && v) {
+        out.current = false
+        v.animate(t.motion.fastMs / 1000, AnimationCurve.EaseOut, () => {
+          v.opacity = 1
+          v.setTranslation(0, 0, 0)
+        }).startAnimation()
+      }
+      return
+    }
+    if (!v || reduced) {
+      setShown(value)
+      return
+    }
+    out.current = true
+    v.animate(t.motion.fastMs / 1000, AnimationCurve.EaseIn, () => {
+      v.opacity = 0
+      v.setTranslation(0, -SWAP_RISE, 0)
+    }).startAnimation()
+    const id = setTimeout(() => setShown(value), t.motion.fastMs)
+    return () => clearTimeout(id)
+  }, [value, shown, reduced, t.motion.fastMs])
+  useLayoutEffect(() => {
+    if (!mounted.current) {
+      mounted.current = true
+      return
+    }
+    const v = ref.current
+    if (!v) return
+    out.current = false
+    if (reduced) {
+      v.opacity = 1
+      v.setTranslation(0, 0, 0)
+      return
+    }
+    v.opacity = 0
+    v.setTranslation(0, SWAP_RISE, 0)
+    const id = setTimeout(() => {
+      v.animate(t.motion.mediumMs / 1000, AnimationCurve.EaseOut, () => {
+        v.opacity = 1
+        v.setTranslation(0, 0, 0)
+      }).startAnimation()
+    }, 0)
+    return () => clearTimeout(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown])
+  return { shown, ref }
 }

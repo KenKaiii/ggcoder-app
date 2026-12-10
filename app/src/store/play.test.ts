@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { channel } from '../test-support/play-fixtures'
 import type { PlayCoderState, PlayState } from '../wire/protocol'
-import { allWatch, coderCritter, filterChannels, coderPreview, coderUnread, leadPreview, leadUnread, needsYou, playThreadOf, quickAnswers, requestsFor, trayRequests, validChannelName } from './play'
+import { allWatch, APPROVALS, coderCritter, filterChannels, coderPreview, coderUnread, leadPreview, leadUnread, needsYou, ownRequest, playThreadOf, quickAnswers, requestsFor, trayRequests, validChannelName, withApprovals } from './play'
 
 const coder = (over: Partial<PlayCoderState> = {}): PlayCoderState => ({ project: '/p/app', sessionPath: '/s/c1.jsonl', title: 'Fix login', status: 'working', queued: 0, ...over })
 
@@ -85,18 +85,44 @@ describe('Play helpers', () => {
     ])
     expect(quickAnswers({ id: 'q', question: 'Which?', kind: 'choice', options: [{ label: '1' }, { label: '2' }, { label: '3' }, { label: '4' }] })).toBeNull()
     expect(quickAnswers({ id: 'q', question: 'x', kind: 'text' })).toBeNull()
+    // A coder's risky step: Reject, This job, Allow once (recommended, where Approve sits).
+    expect(
+      quickAnswers({
+        id: 'approve',
+        question: 'Allow the app coder: git push?',
+        kind: 'choice',
+        options: [{ label: 'Reject', value: 'reject' }, { label: 'This job', value: 'job', hint: 'Allow pushes until this job ends' }, { label: 'Allow once', value: 'once', recommended: true }],
+      }),
+    ).toEqual([
+      { label: 'Reject', value: 'reject', primary: false },
+      { label: 'This job', value: 'job', primary: false },
+      { label: 'Allow once', value: 'once', primary: true },
+    ])
+  })
+
+  test('an approval change allows a kind for good or makes it ask again, in the list order', () => {
+    expect(APPROVALS.map((a) => a.kind)).toEqual(['push', 'merge', 'branch-delete', 'install', 'deps', 'env'])
+    expect(withApprovals(['install'], { push: true })).toEqual(['push', 'install'])
+    expect(withApprovals(['push', 'install'], { install: false })).toEqual(['push'])
+    expect(withApprovals(['push'], { push: true, env: false })).toEqual(['push'])
   })
 })
 
-test("the tray leaves out a question already open in this thread's own panel", () => {
+test("the thread's own questions go to its question card, not the tray", () => {
   const place = { channelId: 'web', project: null }
+  const q = { id: 'a', question: 'Which?', kind: 'text' as const }
   const requests = [
-    { sessionId: 'lead', channelId: 'web', project: null, sessionPath: null, askId: 'q1', questions: [] },
-    { sessionId: 'lead', channelId: 'web', project: null, sessionPath: null, askId: 'q2', questions: [] },
-    { sessionId: 'coder', channelId: 'web', project: '/p/app', sessionPath: null, askId: 'q1', questions: [] },
+    { sessionId: 'lead', channelId: 'web', project: null, sessionPath: null, askId: 'q1', questions: [q] },
+    { sessionId: 'lead', channelId: 'web', project: null, sessionPath: null, askId: 'q2', questions: [q] },
+    { sessionId: 'coder', channelId: 'web', project: '/p/app', sessionPath: null, askId: 'q1', questions: [q] },
   ]
-  expect(trayRequests(requests, place, 'lead', ['q1']).map((r) => `${r.sessionId}:${r.askId}`)).toEqual(['lead:q2', 'coder:q1'])
-  expect(trayRequests(requests, place, null, ['q1'])).toHaveLength(3)
+  expect(trayRequests(requests, place, 'lead').map((r) => `${r.sessionId}:${r.askId}`)).toEqual(['coder:q1'])
+  expect(trayRequests(requests, place, null)).toHaveLength(3)
+  // The card asks the first one the transcript doesn't already hold (open, answered or skipped there).
+  expect(ownRequest(requests, 'lead', [])?.askId).toBe('q1')
+  expect(ownRequest(requests, 'lead', ['q1'])?.askId).toBe('q2')
+  expect(ownRequest(requests, 'lead', ['q1', 'q2'])).toBe(null)
+  expect(ownRequest(requests, null, [])).toBe(null)
 })
 
 test('search keeps a matching channel whole, and otherwise only its matching coders', () => {
@@ -124,4 +150,11 @@ test('a coder never wears its captain\'s colour family', () => {
   const own = coderCritter('/p/app').tint
   const other = (['rose', 'lilac', 'olive'] as const).find((t) => t !== own)!
   expect(coderCritter('/p/app', other).tint).toBe(own)
+})
+
+test('the tray leaves out a question this thread answered, while the computer still lists it', () => {
+  const place = { channelId: 'web', project: null }
+  const requests = [{ sessionId: 'lead', channelId: 'web', project: null, sessionPath: null, askId: 'q1', questions: [{ id: 'a', question: 'Which?', kind: 'text' as const }] }]
+  expect(trayRequests(requests, place, 'lead')).toEqual([])
+  expect(ownRequest(requests, 'lead', ['q1'])).toBe(null)
 })

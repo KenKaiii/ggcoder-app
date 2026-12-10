@@ -102,10 +102,10 @@ feels like a live window onto the machine.
 |---|---|
 | Home | header (round computer key with its link dot; round Search and + keys) · Needs you row · channel list (#channel › coders) |
 | Chat | floating keys over the chat (round back key, a pill with the face and #channel or project, round ⋯ key) · a bottom-anchored list that fills the screen and runs under the keys and the message row, frosted at both edges · the message row (+ key and pill field) |
-| Channel | captain face and name · Talk to captain · projects (description, CI/PR, edit, read again, remove) · add projects · Rename · Remove |
+| Channel | the chat's look: a glass back key floating over the panel, content frosting under it · a chat card for the captain (face and name; foot: project count, Talk to captain) · a chat card per project (head: path and CI/PR; name and description; foot: Edit, Read again, Remove as small keys) · add projects · Approvals (a key per kind of risky step) · Rename · Remove |
 | New channel | name field · picked projects with CI/PR · project picker · one primary |
 | Sheets (Model, Needs you) | grabber · titled groups · one primary per card |
-| Pair | centred camera window · one alternate action |
+| Onboarding (Welcome, Access, Pair) | one screen: nine critters swirling clockwise round the words · the step's words in the middle (the name and one line; the camera's row; where to find the code) · how pairing is going in the bottom pill, above the dock · a fixed dock: quiet keys over one primary |
 | Splash | centred ASCII only |
 
 ## Tokens (`app/src/theme/tokens.ts`)
@@ -164,7 +164,8 @@ desktop's darker coral, chosen so it holds 4.5:1 on paper.
 **Type:**
 - The system sans (SF Pro / Roboto) for all UI text, and Cascadia Code for
   marks, code, paths and ASCII.
-- Sizes: caption 11, meta 12, body 14, read 15, title 16, large 20, code 13.
+- Sizes: caption 11, meta 12, body 14, read 15, title 16, large 20, code 13,
+  and display 38 at medium weight for the app's name on onboarding's Welcome step only.
   All scale with Dynamic Type.
 - Line height is 1.7 for replies (1.55 in your bubble), 1.45 for other reading
   and 1.3 for controls and headings.
@@ -184,7 +185,16 @@ inline 4, pill 999.
   or an autopilot review works (the desktop's beam). The working ring turns
   (a third of a turn per step, about 2 s a turn), the word pulses from text
   muted to text over 2.4 s, and the line fades in and out over 240 ms.
-  Critter lines breathe while their critters work. Chat pushes over Home
+  Critter lines breathe while their critters work. Critters move as they
+  do on the desktop (`ui/dot-critter.ts`, `pose`): they step while working,
+  crouch, hop and squash when they need you, leap when done, breathe at rest,
+  ears trailing a beat behind; a face's canvas reaches past its box so a leap
+  is never cut off. Onboarding's critters swirl clockwise round the words on
+  a ring, one turn in 36 s, each swaying a few degrees; the swirl carries on
+  untouched from step to step, and they stay put under Reduce Motion. Its steps and states change with `useSwap`: the old words
+  and keys sink out over fast, the new rise in over medium. While pairing
+  the critters work; once paired they cheer for a beat (650 ms) and the
+  screen fades into Home. Chat pushes over Home
   with the system's push and swipe back.
 
 ## Glyphs (from `StatusGlyph.tsx`)
@@ -271,6 +281,10 @@ glyph.
     260 ms and sinks out the same way; under Reduce Motion it appears at once
     and the critter is still. Each new state is announced to VoiceOver.
   - Settings keeps the full sentence in its own row.
+  - Pairing speaks through the same pill (`NotePill`), 8 pt above onboarding's
+    dock: Pairing with <computer>… (butter, working), Paired with <computer>
+    (sage, done) and what went wrong (grey, failed), in one short sentence of
+    the app's own words, never the relay's. No status sits among the words.
 - **Search:** a field on the `field` fill (44 pt, radius 10) under the header,
   "Channels, captains, coders" in text at 36%, a clear key once typed. It
   filters both the strip and the list as `PlaySidebar.tsx` does: a channel
@@ -323,9 +337,11 @@ glyph.
   channel and in a coder's thread alike. The agent's face shows in the title
   bar, and in the working line while it works.
 - **Message from / Reply from:** a caption line with the sender's small face
-  and name and a chevron, closed until tapped; open, it shows the message in a
-  bubble.
-  A coder's reply ends with Open work, which opens that coder's thread.
+  and name, and nothing to open: what was sent stays out of the thread. The
+  lead-in is one of a few wordings ("Message from", "Note from", "Sent by";
+  "Reply from", "Answer from", "Heard back from"), picked by the message so
+  it never changes. A coder's reply has Open work on the same line, which
+  opens that coder's thread.
 - **No tool blocks:** tool calls take no row in the chat. While they run,
   the working line says what's going on; a turn that ends on tool calls
   leaves only its foot.
@@ -339,8 +355,8 @@ glyph.
   in that same frame and the leaving line fades over the time where it stood,
   so the chat doesn't move for it.
 - **Remembered folds** (desktop `remembered-toggle.ts`): what you opened or
-  closed (tool blocks, Show all lines, Show full output, a diagram's Code tab,
-  Message from) stays that way when the row scrolls back or the thread reopens.
+  closed (tool blocks, Show all lines, Show full output, a diagram's Code tab)
+  stays that way when the row scrolls back or the thread reopens.
 - **Keys** (desktop `.btn`, `ui/Button.tsx`): 8 pt corners, a wash fill,
   text secondary, medium weight; the primary is the bright fill with on-bright
   ink, `text` has no fill and `danger` is error ink. Three sizes, each with a
@@ -512,13 +528,21 @@ glyph.
   coder's only its own session's; a question already open in this thread's own
   panel is left out. Each row: the asker's face (24, needs mood), the question
   on one line at 14/500 with who asked under it in muted 12, then `sm` keys on
-  the right that drop under the words only when both don't fit: View and, for
-  a single confirm or a choice of up to three, one-tap answers (Reject plain
-  and Approve primary, or the options with the recommended one last and
-  primary). "The plan is ready for you" (Review) and "A tool is asking you for
-  something" (Answer) are rows in the same strip. Three requests show, then "N
-  more in Needs you". View opens the thread that asked, or the Needs you sheet
-  for this thread's own question.
+  the right that drop under the words only when both don't fit: for a single
+  confirm or a choice of up to three, one-tap answers (Reject plain and
+  Approve primary, or the options with the recommended one last and primary;
+  a coder's risky step offers Reject, This job and Allow once). There is no
+  View key: tapping the question opens the thread that asked, or the Needs you
+  sheet for this thread's own question. "The plan is ready for you" (Review)
+  and "A tool is asking you for something" (Answer) are rows in the same
+  strip. Three requests show, then "N more in Needs you".
+- **Approvals** (desktop `PlayApprovalToggles`, Channel screen): under the
+  projects, one watcher-style key per kind of risky step (Pushes, Merges,
+  Branch deletes, Installs, Dependency edits, .env edits), wrapping. Lit
+  (pressed, green dot) means coders ask first; off means that kind goes ahead
+  without asking in the channel. A press shows at once and goes back, with the
+  reason under the keys, if saving fails. Hidden while the channel has no
+  projects, and with a desktop too old to send the list.
 - **Question** (desktop `AskPanel`, `Ask.tsx`): an open `ask_user` question is
   asked inside the composer box, above the input, never twice.
   - The head: "QUESTION" (11 pt semibold, text muted), a "1/3" badge when

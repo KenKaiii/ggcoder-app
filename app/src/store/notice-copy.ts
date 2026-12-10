@@ -42,11 +42,11 @@ export function pickCritter(agentName: string | undefined, key: string, taken: R
   return preferred ?? CRITTER_IDS[start]!
 }
 
-const BODIES: readonly PlayCritterBody[] = ['wide', 'round', 'tall', 'diamond', 'gem']
-const EARS: readonly PlayCritterEars[] = ['cat', 'round', 'horn', 'antenna', 'none']
-const EYES: readonly PlayCritterEyes[] = ['normal', 'close', 'big', 'wide']
+export const BODIES: readonly PlayCritterBody[] = ['wide', 'round', 'tall', 'diamond', 'gem']
+export const EARS: readonly PlayCritterEars[] = ['cat', 'round', 'horn', 'antenna', 'none']
+export const EYES: readonly PlayCritterEyes[] = ['normal', 'close', 'big', 'wide']
 /** Play's colours without grey, in the desktop's order (dot-critter.ts TINT_FALLBACK). */
-const TINTS: readonly PlayTint[] = ['sky', 'butter', 'sage', 'sand', 'lilac', 'mint', 'peri', 'rose', 'steel', 'olive']
+export const TINTS: readonly PlayTint[] = ['sky', 'butter', 'sage', 'sand', 'lilac', 'mint', 'peri', 'rose', 'steel', 'olive']
 
 /** A critter id's dot-matrix look and colour (CritterMark.tsx dotLookFor). */
 export function dotLookFor(id: string): PlayCritter {
@@ -309,6 +309,19 @@ const PLAN_DECISION_LINES: Readonly<Record<PlanDecision, readonly string[]>> = {
 
 export function describePlanDecision(decision: PlanDecision, variantKey: string): string {
   const lines = PLAN_DECISION_LINES[decision]
+  return lines[hashKey(variantKey) % lines.length] ?? ''
+}
+
+// ── Play: who a message is from ──
+
+/** The words before the sender's face and name; each ends ready for the name. */
+export const PLAY_FROM_LINES = {
+  message: ['Message from', 'Note from', 'Word from', 'Sent by', 'Passed along by'],
+  reply: ['Reply from', 'Answer from', 'Report from', 'Word back from', 'Heard back from'],
+} as const
+
+export function playFromCopy(kind: 'message' | 'reply', variantKey: string): string {
+  const lines = PLAY_FROM_LINES[kind === 'reply' ? 'reply' : 'message']
   return lines[hashKey(variantKey) % lines.length] ?? ''
 }
 

@@ -1,10 +1,11 @@
-import { createContext, memo, useContext, useEffect, useRef, useState } from 'react'
-import { Image, View, type ViewRef } from 'nitro-ui-renderer'
+import { parseLateAnswer } from '../../store/late-answer'
+import { memo, useEffect, useRef, useState } from 'react'
+import { View, type ViewRef } from 'nitro-ui-renderer'
 import { AccessibleView, RichTextView } from 'app-ggtext'
 import { displayStreamingMarkdown } from '../../markdown/streaming-markdown'
 import { workedFor } from '../../store/tool-summary'
 import { markerArt, whenLabel, type TimeLabel } from '../../store/turn'
-import { autopilotCopy, chatErrorCopy, chatErrorTone, describeCompaction, describeHook, describePlanDecision, describeSecurityBlock, dotLookFor, KEN_CRITTER, pickCritter, subAgentCritter, summarizeCritters, type PlanDecision } from '../../store/notice-copy'
+import { autopilotCopy, chatErrorCopy, chatErrorTone, describeCompaction, describeHook, describePlanDecision, describeSecurityBlock, dotLookFor, KEN_CRITTER, pickCritter, playFromCopy, subAgentCritter, summarizeCritters, type PlanDecision } from '../../store/notice-copy'
 import { PLAN_OUTCOME_WORD, segmentDoneMarkers, hasDoneMarker } from '../../store/plan-steps'
 import { clipboard, haptic } from '../../platform'
 import { elapsed } from './working'
@@ -13,7 +14,6 @@ import { CritterLine } from '../../ui/CritterLine'
 import { useTheme } from '../../theme'
 import { over, type PlayTintName } from '../../theme/tokens'
 import type { PlayBubble, PlayCritter } from '../../wire/protocol'
-import { dataUrlImage } from '../../ui/data-image'
 import { DotFace } from '../../ui/DotFace'
 import { Glyph } from '../../ui/Glyph'
 import { Icon } from '../../ui/Icon'
@@ -21,49 +21,15 @@ import { Tap } from '../../ui/Tap'
 import { monoRuns, toTextRuns } from '../../ui/runs'
 import { Txt } from '../../ui/Txt'
 import { contentKey, useRememberedToggle } from '../../ui/remembered'
-import { Markdown } from './Markdown'
+import { Markdown, warmMarkdown } from './Markdown'
+import { usePlaySkin, type PlayFace, type PlaySkin } from './play-skin'
+import { ImageGrid } from './ImageGrid'
 import { ProofCard, VideoCard } from './ProofCard'
 
-function Thumbs({ images, align = 'flex-start' }: { images: { src: string; path?: string }[]; align?: 'flex-start' | 'flex-end' }) {
-  const t = useTheme()
-  return (
-    <View layout={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm, justifyContent: align }}>
-      {images.map((img, i) => {
-        const loader = dataUrlImage(img.src)
-        if (!loader) return null
-        return (
-          <AccessibleView key={i} isElement role="image" label={img.path ? `Image ${img.path.split('/').pop()}` : 'Image'}>
-            <Image image={loader} resizeMode="cover" layout={{ width: 132, height: 132 }} style={{ cornerRadius: t.radius.control }} />
-          </AccessibleView>
-        )
-      })}
-    </View>
-  )
-}
 
-// ── Play's skin (gg-app/src/play-skin.ts) ──
+// ── Play's skin (play-skin.ts) ──
 
-/** Who a Play message is from: the face and name its row wears. */
-export interface PlayFace {
-  name: string
-  critter: PlayCritter
-}
-
-/** Set while the chat shows a Play thread: your bubbles take its agent's tint, and its replies its face. */
-export interface PlaySkin {
-  /** The tint of the agent this thread talks to: your bubbles take it. */
-  tint: PlayTintName
-  agent: PlayFace
-  /** Every face in the room by name, for messages delivered from someone else. */
-  faces: Readonly<Record<string, PlayCritter>>
-  /** A channel (the captain's thread), not a coder's. */
-  channel: boolean
-  /** Open the coder session a reply came from (its Open work link). */
-  onOpenCoder?: (project: string, sessionPath: string) => void
-}
-
-export const PlaySkinContext = createContext<PlaySkin | null>(null)
-const usePlaySkin = () => useContext(PlaySkinContext)
+export { PlaySkinContext, type PlayFace, type PlaySkin } from './play-skin'
 
 /** Play's grey face, for a sender the room has no face for. */
 const GREY: PlayCritter = { body: 'wide', ears: 'cat', eyes: 'normal', tint: 'grey' }
@@ -91,38 +57,28 @@ function ReplyBubble({ wide, children }: { wide: boolean; children: React.ReactN
   )
 }
 
-/** The "Reply from app:" line the captain's prompt carries: the mark says it instead. */
-const REPLY_PREFIX = /^Reply from [^\n]*:[ \t]*\n+/
-
-/** A message someone else sent into this thread (a job, a notice, a coder's reply): "Message from [face] Pip ›", closed until opened. */
+/**
+ * A message someone else sent into this thread (a job, a notice, a coder's reply): only its line,
+ * "Message from [face] Pip". What was sent stays out of the thread; a reply links to the coder's work.
+ */
 function PlayFromMark({ play, text, skin }: { play: PlayBubble; text: string; skin: PlaySkin | null }) {
   const t = useTheme()
-  const [open, setOpen] = useRememberedToggle(contentKey(`play-${play.kind === 'reply' ? 'reply' : 'message'}:${play.from}`, text), false)
   const face: PlayFace = { name: play.from, critter: skin?.faces[play.from] ?? GREY }
-  const body = play.kind === 'reply' ? text.replace(REPLY_PREFIX, '') : (play.title ?? text)
   const openCoder = skin?.onOpenCoder
   const work = play.kind === 'reply' && play.project && play.sessionPath && openCoder ? () => openCoder(play.project!, play.sessionPath!) : null
-  const what = play.kind === 'reply' ? 'Reply from' : 'Message from'
+  const what = playFromCopy(play.kind, `${play.from}\n${text}`)
   return (
-    <View layout={{ gap: t.space.xs }}>
-      <Tap onPress={() => setOpen(!open)} label={`${what} ${face.name}`} hint={open ? 'Hides it' : 'Shows it'} expanded={open} layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs, minHeight: 32 }}>
+    <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, minHeight: 32 }}>
+      <AccessibleView isElement role="text" label={`${what} ${face.name}`} layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs, flexShrink: 1 }}>
         <Txt variant="caption" tone="textDim">{what}</Txt>
         <DotFace critter={face.critter} size={16} />
         <Txt variant="caption" tone="textSecondary" fontWeight="semibold" numberOfLines={1} layout={{ flexShrink: 1 }}>{face.name}</Txt>
-        <Icon name={open ? 'chevronDown' : 'chevronRight'} size={14} tone="textDim" />
-      </Tap>
-      {open && (
-        <View layout={{ gap: 2 }}>
-          <ReplyBubble wide={WIDE_REPLY.test(body)}>
-            <Markdown text={body} />
-          </ReplyBubble>
-          {work && (
-            <Tap onPress={work} label={`Open ${face.name}'s work`} layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs, alignSelf: 'flex-start', minHeight: 36, paddingLeft: BUBBLE_PAD_X }}>
-              <Icon name="window" size={14} tone="textSecondary" />
-              <Txt variant="meta" tone="textSecondary">Open work</Txt>
-            </Tap>
-          )}
-        </View>
+      </AccessibleView>
+      {work && (
+        <Tap onPress={work} label={`Open ${face.name}'s work`} layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs, minHeight: 36 }}>
+          <Icon name="window" size={14} tone="textSecondary" />
+          <Txt variant="meta" tone="textSecondary">Open work</Txt>
+        </Tap>
       )}
     </View>
   )
@@ -152,9 +108,13 @@ function UserRow({ item, queueId, onCancelQueued }: { item: Extract<Item, { kind
   // Ken's "Send to GG Coder" and a /command show a short label; the full prompt went to GG.
   const label = item.kenSent ? 'Sent to GG Coder' : item.command ? item.text.split(/\s/)[0]! : null
   const ringed = item.queued || item.kenSent || item.ken
+  // A late answer to a question shows as your answer, under the question it answers.
+  const late = parseLateAnswer(item.text)
+  const text = late ? late.map((a) => a.answer).join('\n\n') : item.text
   return (
-    <View layout={{ alignItems: 'flex-end', gap: t.space.xs, paddingLeft: '15%', paddingTop: t.space.lg }}>
-      {images ? <Thumbs images={images.map((src) => ({ src }))} align="flex-end" /> : null}
+    // No spacing of its own: every row sits the chat's one row gap (Chat ROW_PAD) from the next.
+    <View layout={{ alignItems: 'flex-end', gap: t.space.xs, paddingLeft: '15%' }}>
+      {images ? <ImageGrid images={images.map((src) => ({ src }))} align="flex-end" /> : null}
       {item.queued && (
         <View layout={{ flexDirection: 'row', alignItems: 'center', gap: 2, marginBottom: -t.space.sm, marginRight: -t.space.sm }}>
           <Txt variant="meta" tone="textDim">queued</Txt>
@@ -165,7 +125,10 @@ function UserRow({ item, queueId, onCancelQueued }: { item: Extract<Item, { kind
           )}
         </View>
       )}
-      {(label || item.text.trim() !== '') && (
+      {late && (
+        <Txt variant="meta" tone="textDim" numberOfLines={1} textAlign="end" layout={{ paddingHorizontal: t.space.md + 2, marginBottom: 2 }}>{late.length === 1 ? `Answer to “${late[0]!.question}”` : `Answers to ${late.length} questions`}</Txt>
+      )}
+      {(label || text.trim() !== '') && (
         <View
           layout={{ paddingHorizontal: t.space.md + 2, paddingVertical: t.space.sm + 2, ...(ringed ? { borderWidth: 1 } : {}) }}
           style={{ background: fill, cornerRadius: t.radius.bubble, opacity: item.queued ? 0.5 : 1, ...(ringed ? { borderColor: t.c.border } : {}) }}
@@ -173,7 +136,7 @@ function UserRow({ item, queueId, onCancelQueued }: { item: Extract<Item, { kind
           {label ? (
             <Txt variant="read" color={ink} fontWeight="semibold">{label}</Txt>
           ) : (
-            <RichTextView runs={toTextRuns([{ text: item.text }])} fontSize={t.type.read} lineHeightMultiple={1.55} color={ink} codeBackground="rgba(0,0,0,0)" monoFont={t.mono} />
+            <RichTextView runs={toTextRuns([{ text }])} fontSize={t.type.read} lineHeightMultiple={1.55} color={ink} codeBackground="rgba(0,0,0,0)" monoFont={t.mono} />
           )}
         </View>
       )}
@@ -189,6 +152,13 @@ function UserRow({ item, queueId, onCancelQueued }: { item: Extract<Item, { kind
       ) : null}
     </View>
   )
+}
+
+/** A finished reply's markdown, parsed and laid out ahead of its row (Markdown warmMarkdown), as AssistantRow splits it. */
+export function warmReply(item: Extract<Item, { kind: 'assistant' }>): void {
+  if (item.live === true) return
+  if (!hasDoneMarker(item.text)) return warmMarkdown(item.text)
+  for (const seg of segmentDoneMarkers(item.text)) if (seg.kind !== 'done') warmMarkdown(seg.text)
 }
 
 /** A reply, shown whole: the chat withholds it while it is being written (store/turn.ts withheldReplies). */
@@ -339,7 +309,7 @@ function ErrorRow({ item, active }: { item: Extract<Item, { kind: 'error' }>; ac
   const copy = chatErrorCopy(item, active)
   const detail = [item.message, item.text].filter(Boolean).join('\n\n')
   return (
-    <View layout={{ paddingTop: 6, paddingBottom: t.space.md }}>
+    <View>
       <View layout={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 10 }}>
         <Txt variant="read" tone={tone === 'history' ? 'textSecondary' : tone} fontWeight={tone === 'history' ? 'medium' : 'semibold'} layout={{ flexShrink: 1 }}>{copy.headline}</Txt>
         {detail ? (
@@ -396,7 +366,7 @@ export const ItemRow = memo(function ItemRow({ item, turn, extra, slots }: { ite
       return <CritterLine critter={pickCritter(undefined, key, new Set())} tone="working" text={describeHook(item.hook, key, item.verificationReason)} />
     }
     case 'images':
-      return <Thumbs images={item.images} />
+      return <ImageGrid images={item.images} />
     case 'videos':
       return (
         <View layout={{ gap: t.space.sm }}>
@@ -416,7 +386,7 @@ export const ItemRow = memo(function ItemRow({ item, turn, extra, slots }: { ite
       )
     case 'plan':
       return (
-        <View layout={{ gap: t.space.sm, paddingVertical: t.space.xs }}>
+        <View layout={{ gap: t.space.sm }}>
           <Txt variant="title" tone="bright" mono>{extra?.planOutcome ? PLAN_OUTCOME_WORD[extra.planOutcome] : 'PLAN MODE'}</Txt>
           {item.reason ? <Txt variant="body" tone="textSecondary" lineHeight={21}>{item.reason}</Txt> : null}
         </View>

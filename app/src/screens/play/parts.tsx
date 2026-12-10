@@ -1,54 +1,63 @@
 import { useState } from 'react'
-import { TextInput, View } from 'nitro-ui-renderer'
+import { View } from 'nitro-ui-renderer'
 import { AccessibleView } from 'app-ggtext'
 import { useStore } from '../../store/context'
 import { folderName, type PlayWatchAcross } from '../../store/play'
 import { useTheme } from '../../theme'
 import type { PlayWatch } from '../../wire/protocol'
-import { Button } from '../../ui/Button'
+import { Button, Glass } from '../../ui/Button'
+import { GlassField } from '../../ui/Page'
 import { Glyph } from '../../ui/Glyph'
 import { Icon } from '../../ui/Icon'
 import { useLoad } from '../../ui/Panel'
 import { Tap } from '../../ui/Tap'
 import { Txt } from '../../ui/Txt'
 
-/** A screen's own title, spoken as a header. */
-export function Heading({ children }: { children: string }) {
-  return (
-    <AccessibleView isElement role="header" label={children}>
-      <Txt variant="title" tone="bright">{children}</Txt>
-    </AccessibleView>
-  )
-}
-
 const WATCHERS: readonly { key: keyof PlayWatch; label: string; what: string }[] = [
   { key: 'ci', label: 'CI', what: 'CI runs' },
   { key: 'pr', label: 'PRs', what: 'pull requests' },
 ]
 
+/** A switch drawn as a key (desktop .pw-key): pressed with a lit dot while on; mixed fills the dot dim. */
+function SwitchKey({ label, speak, hint, state, disabled, onPress }: { label: string; speak: string; hint: string; state: PlayWatchAcross; disabled: boolean; onPress: () => void }) {
+  const t = useTheme()
+  const on = state === true
+  return (
+    <Tap
+      onPress={onPress}
+      label={speak}
+      hint={hint}
+      selected={on}
+      {...(disabled ? { disabled } : {})}
+      haptic="selection"
+      layout={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingHorizontal: t.space.md, minWidth: 64, justifyContent: 'center', overflow: 'hidden', ...(on ? {} : { borderWidth: 1 }) }}
+      // Half its height: a radius past that draws nothing once it clips.
+      style={{ cornerRadius: 18, borderColor: t.c.hairline }}
+    >
+      {on && <Glass />}
+      <View layout={{ width: 8, height: 8, borderWidth: on ? 0 : 1 }} style={{ cornerRadius: 4, borderColor: t.c.textDim, ...(on ? { background: t.c.success } : state === 'mixed' ? { background: t.c.textDim } : {}) }} />
+      <Txt variant="meta" tone={on ? 'bright' : 'textDim'} fontWeight="medium">{label}</Txt>
+    </Tap>
+  )
+}
+
 /** A project's two watcher keys (PlayWatchToggles): pressed while on; for all projects one can be mixed. */
 export function WatchToggles({ name, watch, disabled = false, onChange }: { name: string; watch: { ci: PlayWatchAcross; pr: PlayWatchAcross }; disabled?: boolean; onChange: (watch: Partial<PlayWatch>) => void }) {
   const t = useTheme()
   return (
-    <View layout={{ flexDirection: 'row', gap: t.space.xs }}>
+    <View layout={{ flexDirection: 'row', gap: t.space.xs, flexShrink: 0 }}>
       {WATCHERS.map(({ key, label, what }) => {
         const state = watch[key]
-        const on = state === true
         return (
-          <Tap
+          <SwitchKey
             key={key}
+            label={label}
+            speak={`Watch ${label} in ${name}`}
+            hint={state === true ? `Watching ${what}. Tap to stop` : state === 'mixed' ? `Watching ${what} in some projects. Tap to watch all` : `Tap to watch ${what}`}
+            state={state}
+            disabled={disabled}
             onPress={() => onChange({ [key]: state !== true })}
-            label={`Watch ${label} in ${name}`}
-            hint={on ? `Watching ${what}. Tap to stop` : state === 'mixed' ? `Watching ${what} in some projects. Tap to watch all` : `Tap to watch ${what}`}
-            selected={on}
-            {...(disabled ? { disabled } : {})}
-            haptic="selection"
-            layout={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: t.space.md, minWidth: 64, justifyContent: 'center', borderWidth: 1 }}
-            style={{ cornerRadius: t.radius.pill, borderColor: t.c.border, ...(on ? { background: t.c.washStrong } : {}) }}
-          >
-            <View layout={{ width: 8, height: 8, borderWidth: on ? 0 : 1 }} style={{ cornerRadius: 4, borderColor: t.c.textDim, ...(on ? { background: t.c.success } : state === 'mixed' ? { background: t.c.textDim } : {}) }} />
-            <Txt variant="meta" tone={on ? 'bright' : 'textSecondary'}>{label}</Txt>
-          </Tap>
+          />
         )
       })}
     </View>
@@ -72,41 +81,42 @@ export function ProjectPicker({ taken, picked, max, onToggle }: { taken: readonl
   const full = picked.length >= max
   return (
     <View layout={{ gap: t.space.sm }}>
-      <Txt variant="meta" tone="textSecondary">Find a project</Txt>
-      <TextInput placeholder="Name or folder" onTextChanged={(c) => setQuery(c.text)} layout={{ minHeight: 44, paddingHorizontal: t.space.md }} style={{ background: t.c.field, cornerRadius: t.radius.control }} />
+      <View layout={{ paddingHorizontal: t.space.gutter }}>
+        <GlassField icon="find" placeholder="Find a project" onChange={setQuery} />
+      </View>
       {loaded.error && (
-        <View layout={{ gap: t.space.sm }}>
+        <View layout={{ gap: t.space.sm, paddingHorizontal: t.space.gutter }}>
           <Txt variant="meta" tone="error">{`Couldn't list the projects: ${loaded.error}`}</Txt>
           <Button label="Try again" onPress={loaded.reload} layout={{ alignSelf: 'flex-start' }} />
         </View>
       )}
       {loaded.loading && loaded.data === null && (
-        <View layout={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center' }}>
+        <View layout={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center', paddingHorizontal: t.space.gutter, minHeight: 48 }}>
           <Glyph status="run" />
           <Txt variant="meta" tone="textDim">Listing the projects on your computer…</Txt>
         </View>
       )}
-      {loaded.data !== null && shown.length === 0 && <Txt variant="meta" tone="textDim">{q ? 'No projects match.' : 'No more projects to add.'}</Txt>}
-      <View layout={{ gap: 2 }}>
+      {loaded.data !== null && shown.length === 0 && <Txt variant="meta" tone="textDim" layout={{ paddingHorizontal: t.space.gutter, minHeight: 48, paddingTop: t.space.md }}>{q ? 'No projects match.' : 'No more projects to add.'}</Txt>}
+      <View>
         {shown.slice(0, 60).map((p) => {
           const on = picked.includes(p.path)
+          const name = p.name || folderName(p.path)
           return (
             <Tap
               key={p.path}
               onPress={() => onToggle(p.path)}
-              label={`${p.name}${on ? '' : full ? `. A channel holds up to ${max} projects` : ''}`}
-              hint={p.path}
+              label={`${name}${on ? '' : full ? `. A channel holds up to ${max} projects` : ''}`}
               selected={on}
               {...(!on && full ? { disabled: true } : {})}
               haptic="selection"
-              layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingHorizontal: t.space.md, paddingVertical: t.space.xs }}
-              style={{ cornerRadius: t.radius.control, ...(on ? { background: t.c.washStrong } : {}) }}
+              layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingHorizontal: t.space.gutter, minHeight: 52 }}
             >
-              <View layout={{ flex: 1 }}>
-                <Txt variant="body" tone="text" numberOfLines={1}>{p.name || folderName(p.path)}</Txt>
-                <Txt variant="caption" tone="textDim" numberOfLines={1}>{p.path}</Txt>
+              <Txt variant="read" tone={on ? 'bright' : !on && full ? 'textDim' : 'text'} fontWeight={on ? 'semibold' : 'regular'} numberOfLines={1} layout={{ flex: 1 }}>{name}</Txt>
+              {/* A ring to pick; a glass circle with a tick once picked. */}
+              <View layout={{ width: 28, height: 28, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', ...(on ? {} : { borderWidth: 1.5 }) }} style={{ cornerRadius: 14, borderColor: t.c.border }}>
+                {on && <Glass />}
+                {on && <Icon name="check" size={16} tone="bright" />}
               </View>
-              {on ? <Icon name="check" size={18} tone="bright" /> : null}
             </Tap>
           )
         })}

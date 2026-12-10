@@ -11,10 +11,8 @@ export type Routes = {
   Model: { key: string }
   PlanReview: { key: string }
   Elicit: { key: string }
-  Settings: undefined
   /** Every question Play's captains and coders wait on. */
   NeedsYou: undefined
-  NewChannel: undefined
   /** A channel's projects, watchers, Rename and Remove. */
   Channel: { id: string }
 }

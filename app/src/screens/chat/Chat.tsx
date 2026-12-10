@@ -12,6 +12,7 @@ import { useTheme } from '../../theme'
 import { over } from '../../theme/tokens'
 import { Button, Glass, ROUND_KEY, RoundKey } from '../../ui/Button'
 import { DotFace } from '../../ui/DotFace'
+import { FROST_REACH, HEAD } from '../../ui/FloatingHead'
 import { moodFor } from '../../ui/dot-critter'
 import { Glyph } from '../../ui/Glyph'
 import { Arrive, Fade, ProgressSweep, Pulse, Show } from '../../ui/Motion'
@@ -31,8 +32,11 @@ import { arrivals, finalReplies, queueIdsForBubbles, timeMarkers, withheldReplie
 import { activeChatErrorId } from '../../store/notice-copy'
 import { planOutcomes } from '../../store/plan-steps'
 import type { PlayCritter } from '../../wire/protocol'
-import { ItemRow, PlaySkinContext, TimeMarker, ToolsTurnEnd, TURN_LANE, type PlaySkin, type RowExtra, type TurnEnd } from './rows'
+import { ItemRow, PlaySkinContext, TimeMarker, ToolsTurnEnd, TURN_LANE, warmReply, type PlaySkin, type RowExtra, type TurnEnd } from './rows'
 import { elapsed, workingWord } from './working'
+import { EmptyHero } from './EmptyHero'
+import { emptyHint, emptyPhrases, showsEmpty } from './empty-state'
+import { useKeyboardUp } from '../../ui/screen-size'
 
 type ItemData = { item: Item; turn: TurnEnd | undefined; extra: RowExtra | undefined }
 /** Each kind of item is its own row type, so a recycled cell gets a row shaped like its last one. */
@@ -57,6 +61,8 @@ const JUST_NOW_MS = 1500
 const SETTLE_MS = 160
 /** The thread's face while it opens. */
 const OPENING_FACE = 72
+/** About the message box's height over the home bar: the empty page centres above it. */
+const COMPOSER_CLEAR = 64
 const Ctx = createContext<ChatCtx | null>(null)
 const useChat = () => useContext(Ctx)!
 
@@ -69,6 +75,11 @@ export function sessionTitle(s: OpenSession): string {
 }
 
 export const projectName = (cwd: string) => cwd.split('/').filter(Boolean).pop() ?? cwd
+
+/** Replies already warmed (rows warmReply): each finished reply's text is parsed once, ahead of its row. */
+const warmed = new WeakSet<Item>()
+/** The newest replies are the rows the list builds first; older ones warm as their rows come. */
+const WARM_NEWEST = 24
 
 const itemType = (item: Item): ItemType => (item.kind === 'user' || item.kind === 'assistant' || item.kind === 'tools' ? item.kind : 'item')
 
@@ -95,6 +106,15 @@ function rowsFor(items: readonly Item[], queue: readonly QueuedMessage[], runnin
     const extra: RowExtra | undefined = item.kind === 'error' ? { errorActive: item.id === errorId } : outcome ? { planOutcome: outcome } : queueId ? { queueId } : undefined
     rows.push({ type: itemType(item), key: String(item.id), data: { item, turn, extra } })
     ids.push(item.id)
+  }
+  let warm = WARM_NEWEST
+  for (let i = items.length - 1; i >= 0 && warm > 0; i--) {
+    const item = items[i]!
+    if (item.kind !== 'assistant' || item.live === true || withheld.has(item.id)) continue
+    warm--
+    if (warmed.has(item)) continue
+    warmed.add(item)
+    warmReply(item)
   }
   const last = items[items.length - 1]
   const folded = items.length === 0 || (last !== undefined && finals.get(last.id) !== undefined)
@@ -308,9 +328,6 @@ const renderers: ListRenderers<Rows> = {
 const sameItem = ({ data: a }: { data: ItemData }, { data: b }: { data: ItemData }) =>
   a.item === b.item && a.turn?.worked === b.turn?.worked && a.turn?.at === b.turn?.at && (a.turn === undefined) === (b.turn === undefined) && a.extra?.errorActive === b.extra?.errorActive && a.extra?.planOutcome === b.extra?.planOutcome && a.extra?.queueId === b.extra?.queueId
 
-/** The header's row of keys. The frost reaches FROST_REACH past it (and past the message box), where its blur starts from nothing. */
-const HEAD = 52
-const FROST_REACH = 8
 
 /** The pill's face for a Play thread: the captain's (or the coder's), with the link to your computer as its dot. */
 function ThreadFace({ thread, running, fill }: { thread: Exclude<PlayThread, null>; running: boolean; fill: string }) {
@@ -343,7 +360,7 @@ function ComposerDock({ composer, sessionKey, name, top }: { composer: RefObject
     return !!v && (v.running || v.kenRunning || v.autopilotReviewing)
   })
   return (
-    <KeyboardDockView under gap={t.space.sm} layout={{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingTop: t.space.xs, paddingBottom: Math.max(insets.bottom, t.space.sm) }}>
+    <KeyboardDockView under gap={t.space.sm} onTapOutside={() => composer.current?.tappedAway()} layout={{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingTop: t.space.xs, paddingBottom: Math.max(insets.bottom, t.space.sm) }}>
       <FrostView edge="bottom" tint={t.c.panel} layout={{ position: 'absolute', left: 0, right: 0, top: -FROST_REACH, bottom: 0 }} />
       {/* Above the message box, riding up with it; it lies over the chat and moves nothing. */}
       <LinkPill layout={{ top: -(LINK_PILL + t.space.sm) }} />
@@ -426,11 +443,24 @@ export function ChatScreen() {
   const loaded = !!session && !(session.opening && session.view.items.length === 0)
   const [settled, setSettled] = useState(false)
   const [loaderGone, setLoaderGone] = useState(false)
+  // A thread with nothing in it yet: the hero, kept up while it fades away once something starts.
+  const empty = showsEmpty(settled, session)
+  const [heroUp, setHeroUp] = useState(false)
+  if (empty && !heroUp) setHeroUp(true)
+  const reducedMotion = useReducedMotion()
+  useEffect(() => {
+    if (empty || !heroUp) return
+    if (reducedMotion) return setHeroUp(false)
+    const timer = setTimeout(() => setHeroUp(false), t.motion.mediumMs + 60)
+    return () => clearTimeout(timer)
+  }, [empty, heroUp, reducedMotion, t.motion.mediumMs])
+  const keyboardUp = useKeyboardUp()
   const [settledKey, setSettledKey] = useState(sessionKey)
   if (settledKey !== sessionKey) {
     setSettledKey(sessionKey)
     setSettled(false)
     setLoaderGone(false)
+    setHeroUp(false)
   }
   useEffect(() => {
     if (!loaded) return
@@ -479,6 +509,14 @@ export function ChatScreen() {
   const linkReason = useApp((s) => s.linkReason)
   const link = linkLine({ link: linkState, linkReason })
   const keyFill = over(t.c.wash, t.c.panel)
+  const hint = session
+    ? emptyHint({
+        mode: session.mode,
+        project,
+        ...(thread?.kind === 'channel' ? { captain: { name: thread.channel.lead.name, channel: thread.channel.name } } : {}),
+        ...(thread?.kind === 'coder' ? { coder: folderName(thread.project) } : {}),
+      })
+    : ''
   const headTop = insets.top + HEAD
   return (
     <View layout={{ flex: 1 }} style={{ background: t.c.panel }}>
@@ -508,6 +546,17 @@ export function ChatScreen() {
                 <AccessibleView isElement label="Opening the session" layout={{ alignItems: 'center', gap: t.space.sm }}>
                   {skin ? <DotFace critter={skin.agent.critter} size={OPENING_FACE} live mood="working" /> : <Glyph status="run" />}
                 </AccessibleView>
+              </Fade>
+            </View>
+          )}
+          {heroUp && (
+            // Centred over the chat, clear of the keys and the message box; with the keyboard up, under the keys.
+            <View
+              layout={{ position: 'absolute', top: headTop, left: 0, right: 0, bottom: keyboardUp ? undefined : insets.bottom + COMPOSER_CLEAR, justifyContent: 'center', paddingVertical: t.space.xl }}
+              isUserInteractionEnabled={false}
+            >
+              <Fade leaving={!empty}>
+                <EmptyHero phrases={emptyPhrases(session.mode)} hint={hint} critter={skin?.agent.critter ?? null} />
               </Fade>
             </View>
           )}

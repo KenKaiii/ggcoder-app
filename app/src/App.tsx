@@ -1,6 +1,6 @@
-import { useLayoutEffect, useMemo, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createStackNavigator, NavigationContainer } from 'nitro-ui-navigation'
-import { useSafeAreaInsets } from 'nitro-ui-renderer'
+import { useSafeAreaInsets, View } from 'nitro-ui-renderer'
 import type { Routes } from './navigation'
 import { createAppStore } from './store/boot'
 import { StoreProvider, useApp, useStore } from './store/context'
@@ -13,10 +13,10 @@ import { ModelSheet } from './screens/ModelSheet'
 import { MoreSheet } from './screens/More'
 import { NeedsYouSheet } from './screens/NeedsYou'
 import { ChannelScreen } from './screens/play/Channel'
-import { NewChannelScreen } from './screens/play/NewChannel'
-import { PairScreen } from './screens/Pair'
+import { OnboardingScreen } from './screens/Onboarding'
 import { PlanReviewScreen } from './screens/PlanReview'
-import { SettingsScreen } from './screens/Settings'
+import { DockHost, type DockNav } from './screens/AppDock'
+import { pageOf } from './screens/dock-route'
 
 const Stack = createStackNavigator<Routes>()
 
@@ -26,11 +26,20 @@ function Main() {
   const paired = useApp((s) => s.paired !== null)
   const reason = useApp((s) => s.linkReason)
   const insets = useSafeAreaInsets()
-  if (!paired) return <PairScreen reason={reason} />
+  const t = useTheme()
+  // A phone with no computer shows onboarding. Once paired it stays up over the app while it fades away.
+  const [onboarding, setOnboarding] = useState(!paired)
+  if (!paired && !onboarding) setOnboarding(true)
+  const gone = useCallback(() => setOnboarding(false), [])
   return (
-    <WindowInsetsContext.Provider value={insets}>
-      <Screens />
-    </WindowInsetsContext.Provider>
+    <View layout={{ flex: 1 }} style={{ background: t.c.glass }}>
+      {paired && (
+        <WindowInsetsContext.Provider value={insets}>
+          <Screens />
+        </WindowInsetsContext.Provider>
+      )}
+      {onboarding && <OnboardingScreen reason={reason} paired={paired} onGone={gone} />}
+    </View>
   )
 }
 
@@ -40,24 +49,25 @@ function Main() {
  * mount is undone by the native stack, which leaves the chat on screen with nothing behind it.
  */
 function Screens() {
-  const t = useTheme()
   const store = useStore()
   const [initialState] = useState(() => (store.getState().currentKey ? { index: 1, routes: [{ name: 'Home' as const }, { name: 'Chat' as const }] } : undefined))
+  const nav = useRef<DockNav | null>(null)
+  const [page, setPage] = useState(() => pageOf(initialState))
   return (
-    <NavigationContainer {...(initialState ? { initialState } : {})}>
+    <DockHost page={page} nav={nav}>
+    <NavigationContainer ref={nav as never} onStateChange={(s) => setPage(pageOf(s))} {...(initialState ? { initialState } : {})}>
       <Stack.Navigator initialRouteName="Home">
         <Stack.Screen name="Home" component={HomeScreen} options={{ headerShown: false }} />
         <Stack.Screen name="Chat" component={ChatScreen} options={{ headerShown: false }} />
-        <Stack.Screen name="More" component={MoreSheet} options={sheet([0.62, 0.95])} />
+        <Stack.Screen name="More" component={MoreSheet} options={sheet([0.52, 0.7])} />
         <Stack.Screen name="Model" component={ModelSheet} options={sheet([0.7, 0.95])} />
         <Stack.Screen name="PlanReview" component={PlanReviewScreen} options={{ presentation: 'modal', headerShown: false }} />
         <Stack.Screen name="Elicit" component={ElicitScreen} options={sheet([0.7, 0.95])} />
-        <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: 'Settings', headerTintColor: t.c.text }} />
         <Stack.Screen name="NeedsYou" component={NeedsYouSheet} options={sheet([0.7, 0.95])} />
-        <Stack.Screen name="NewChannel" component={NewChannelScreen} options={{ title: 'New channel', headerTintColor: t.c.text }} />
-        <Stack.Screen name="Channel" component={ChannelScreen} options={{ title: 'Channel', headerTintColor: t.c.text }} />
+        <Stack.Screen name="Channel" component={ChannelScreen} options={{ headerShown: false }} />
       </Stack.Navigator>
     </NavigationContainer>
+    </DockHost>
   )
 }
 

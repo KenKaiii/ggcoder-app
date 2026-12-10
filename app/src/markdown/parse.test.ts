@@ -162,3 +162,20 @@ describe('prompt fences', () => {
     expect(parseBlocks('```prompt\nAdd a')[0]).toMatchObject({ lang: 'prompt', open: true })
   })
 })
+
+describe('mentions', () => {
+  test('@name as a whole word is a mention', () => {
+    expect(parseInline("Hi! I'm @Capitano. Ask **@Pip**")).toEqual([
+      { text: "Hi! I'm " },
+      { text: '@Capitano', mention: 'Capitano' },
+      { text: '. Ask ' },
+      { text: '@Pip', bold: true, mention: 'Pip' },
+    ])
+  })
+
+  test('emails, packages, paths and code stay text', () => {
+    for (const src of ['mail a@b.com', 'add @scope/pkg', 'see @foo.ts', '`@Pip`', '@Pip@x']) {
+      expect(parseInline(src).some((r) => r.mention)).toBe(false)
+    }
+  })
+})

@@ -46,6 +46,8 @@ export interface KeyboardDockProps extends SharedViewProps {
   gap?: number
   /** The list beside it runs underneath: it is inset by the dock's height, so its last rows rest above the dock. */
   under?: boolean
+  /** A tap landed outside the dock; it reaches what's there too. */
+  onTapOutside?: () => void
 }
 
 export interface GlassProps extends Omit<SharedViewProps, 'children'> {
@@ -123,6 +125,7 @@ export const KeyboardDockView = registerView('GGKeyboardDock', () => new Keyboar
   ...viewPropsSetters,
   gap: (v, g) => { v.gap = g ?? 0 },
   under: (v, u) => { v.under = u ?? false },
+  onTapOutside: (v, cb) => { v.onTapOutside = cb },
 })
 
 /** A static HTML page: no page JavaScript, no network, links in the browser. Reports its height. */

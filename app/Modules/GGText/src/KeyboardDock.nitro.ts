@@ -11,4 +11,6 @@ export declare class KeyboardDock extends View {
   gap: number
   /** The list beside the dock runs underneath it, inset by the dock's height. */
   under: boolean
+  /** A tap landed outside the dock (the chat, the header); it reaches what's there too. */
+  onTapOutside?: () => void
 }

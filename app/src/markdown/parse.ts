@@ -9,6 +9,8 @@ export interface Run {
   code?: boolean
   strike?: boolean
   link?: string
+  /** `@name` in a reply: an agent's name, shown as a chip when it's someone in the room (desktop rehype-mentions). */
+  mention?: string
 }
 
 export type Block =
@@ -214,6 +216,9 @@ function numberLists(blocks: Block[]): Block[] {
   return blocks
 }
 
+/** `@name` as a whole word: not part of a path, address or package (`a@b.com`, `@scope/pkg`). */
+const MENTION_RE = /^@(\p{L}[\p{L}\p{N}_-]*[\p{L}\p{N}_]|\p{L})(?![\p{L}\p{N}_@/-]|\.[\p{L}\p{N}_])/u
+
 const URL_RE = /^(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"\]])/
 
 /** Inline markdown to runs; unmatched markers stay as literal text. */
@@ -229,7 +234,7 @@ export function parseInline(src: string): Run[] {
     if (style.strike) run.strike = true
     Object.assign(run, extra)
     const last = runs[runs.length - 1]
-    if (last && !extra.code && !extra.link && !last.code && !last.link && last.bold === run.bold && last.italic === run.italic && last.strike === run.strike) {
+    if (last && !extra.code && !extra.link && !extra.mention && !last.code && !last.link && !last.mention && last.bold === run.bold && last.italic === run.italic && last.strike === run.strike) {
       last.text += text
     } else runs.push(run)
   }
@@ -319,6 +324,16 @@ export function parseInline(src: string): Run[] {
       if (m) {
         flushBuf()
         emit(m[1]!, { link: m[1]! })
+        i += m[0].length
+        continue
+      }
+    }
+    // At the start, after a space, or just inside emphasis (`**@Pip**`).
+    if (ch === '@' && (i === 0 || /\s/.test(src[i - 1]!) || (buf === '' && /[*_~]/.test(src[i - 1]!)))) {
+      const m = MENTION_RE.exec(rest)
+      if (m) {
+        flushBuf()
+        emit(m[0], { mention: m[1]! })
         i += m[0].length
         continue
       }

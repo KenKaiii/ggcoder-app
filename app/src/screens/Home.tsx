@@ -1,24 +1,25 @@
-import { useEffect, useRef, useState } from 'react'
-import { ScrollView, ScrollViewContent, TextInput, View, type TextInputRef } from 'nitro-ui-renderer'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { AnimationCurve, View, type TextInputRef, type ViewRef } from 'nitro-ui-renderer'
+import { AccessibleView } from 'app-ggtext'
+import { useReducedMotion } from '../store/prefs'
+import { setDockTab, useDockTab } from '../ui/dock-tab'
+import { NewChannelPage } from './play/NewChannel'
+import { SettingsPage } from './Settings'
 import { OPEN_ON_LAUNCH } from '../debug/openOnLaunch'
 import { useNav } from '../navigation'
 import { useApp, useStore } from '../store/context'
-import { coderCritter, coderPreview, coderUnread, filterChannels, folderName, LEAD_CRITTER, leadPreview, leadUnread, needsYou, projectCount, type ChannelMatch, type Preview } from '../store/play'
+import { coderCritter, coderPreview, coderUnread, filterChannels, folderName, LEAD_CRITTER, leadPreview, leadUnread, projectCount, type ChannelMatch, type Preview } from '../store/play'
 import { useTheme } from '../theme'
 import type { PlayChannelState, PlayCoderState } from '../wire/protocol'
-import { Button, IconButton, ROUND_KEY, RoundKey } from '../ui/Button'
+import { Button, RoundKey } from '../ui/Button'
+import { DockRow, GlassField, Page, useOnTop } from '../ui/Page'
 import { moodFor } from '../ui/dot-critter'
 import { DotFace } from '../ui/DotFace'
 import { Glyph } from '../ui/Glyph'
-import { Icon } from '../ui/Icon'
 import { Pulse } from '../ui/Motion'
 import type { IconName } from '../ui/icons'
 import { Tap } from '../ui/Tap'
 import { Txt } from '../ui/Txt'
-import { useWindowInsets } from '../ui/window-insets'
-import { placeholderInk } from './chat/Composer'
-import { linkLine } from './link-line'
-import { LinkPill } from '../ui/LinkPill'
 
 /** The coral count on whatever waits on you. */
 function Count({ n }: { n: number }) {
@@ -30,9 +31,6 @@ function Count({ n }: { n: number }) {
     </View>
   )
 }
-
-/** Every header key: a 44pt circle on the wash, its whole face the hit. */
-const KEY = ROUND_KEY
 
 /** A channel row's face, and a coder's under it; the coder's face lines up with the channel's name. */
 const CHANNEL_FACE = 52
@@ -93,17 +91,14 @@ function Row({ face, name, chip, preview, count, label, hint, onPress, onLongPre
 }
 
 /**
- * Where the app opens: your computer, every captain's face across the top, and the channels with their
- * live coders below. A thread picked here (or anywhere while this is on top) opens as the Chat screen.
+ * The channels with their live coders, Home's first page. A thread picked here (or anywhere while Home
+ * is on top) opens as the Chat screen.
  */
-export function HomeScreen() {
+function ChannelsPage({ shown }: { shown: boolean }) {
   const t = useTheme()
   const nav = useNav()
   const store = useStore()
-  const insets = useWindowInsets()
-  const machine = useApp((s) => s.machine)
   const link = useApp((s) => s.link)
-  const linkReason = useApp((s) => s.linkReason)
   const play = useApp((s) => s.play)
   const playError = useApp((s) => s.playError)
   const currentKey = useApp((s) => s.currentKey)
@@ -112,15 +107,8 @@ export function HomeScreen() {
   const [openError, setOpenError] = useState<string | null>(null)
   const field = useRef<TextInputRef>(null)
   // Faces move only while Home is on top.
-  const [onTop, setOnTop] = useState(true)
-  useEffect(() => {
-    const focus = nav.addListener('focus', () => setOnTop(true))
-    const blur = nav.addListener('blur', () => setOnTop(false))
-    return () => (focus(), blur())
-  }, [nav])
-  const line = linkLine({ link, linkReason })
+  const onTop = useOnTop()
   const online = link === 'online'
-  const waiting = needsYou(play).length
 
   // The computer sends Play's state on every link; load it if it hasn't come.
   useEffect(() => {
@@ -142,6 +130,10 @@ export function HomeScreen() {
   useEffect(() => {
     if (searching) field.current?.focus()
   }, [searching])
+
+  useEffect(() => {
+    if (!shown && searching) (setQuery(''), setSearching(false))
+  }, [shown, searching])
 
   const toggleSearch = () => {
     if (searching) {
@@ -167,58 +159,17 @@ export function HomeScreen() {
   const matches: ChannelMatch[] = play ? filterChannels(play.channels, query) : []
   const requests = play?.requests ?? []
 
-  return (
-    <View layout={{ flex: 1, paddingTop: insets.top }} style={{ background: t.c.panel }}>
-      <View layout={{ flexDirection: 'row', alignItems: 'center', height: 60, paddingHorizontal: t.space.gutter, gap: t.space.sm }}>
-        <Tap
-          onPress={() => nav.push('Settings')}
-          label={`${machine?.name ?? 'Your computer'}, ${line.text}. Settings`}
-          layout={{ width: KEY, height: KEY, alignItems: 'center', justifyContent: 'center' }}
-          style={{ background: t.c.wash, cornerRadius: KEY / 2 }}
-        >
-          <Icon name="monitor" size={20} tone="text" />
-          <View
-            layout={{ position: 'absolute', right: 1, bottom: 1, width: 12, height: 12, borderWidth: 2 }}
-            style={{ background: online ? t.c.success : link === 'connecting' ? t.c.warning : t.c.error, cornerRadius: 6, borderColor: t.c.panel }}
-          />
-        </Tap>
-        <View layout={{ flex: 1 }} />
-        <RoundKey icon="find" label={searching ? 'Close search' : 'Search channels'} onPress={toggleSearch} selected={searching} />
-        <RoundKey icon="plus" label="New channel" onPress={() => nav.push('NewChannel')} disabled={!online} />
+  const searchField = searching ? (
+    <DockRow>
+      <View layout={{ flex: 1 }}>
+        <GlassField icon="find" placeholder="Channels, captains, coders" onChange={setQuery} inputRef={field} />
       </View>
+      <RoundKey glass icon="close" label="Close search" onPress={toggleSearch} />
+    </DockRow>
+  ) : undefined
 
-      {searching && (
-        <View layout={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.sm }}>
-          <View layout={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingLeft: t.space.md, gap: t.space.sm }} style={{ background: t.c.field, cornerRadius: t.radius.control }}>
-            <Icon name="find" size={16} tone="textDim" />
-            <View layout={{ flex: 1, justifyContent: 'center' }}>
-              {query === '' && (
-                <View layout={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, justifyContent: 'center' }} isUserInteractionEnabled={false}>
-                  <Txt variant="body" color={placeholderInk(t.c.text, t.c.field)} numberOfLines={1}>Channels, captains, coders</Txt>
-                </View>
-              )}
-              <TextInput ref={field} onTextChanged={(c) => setQuery(c.text)} layout={{ minHeight: 44 }} />
-            </View>
-            {query !== '' ? (
-              <IconButton icon="close" label="Clear search" tone="textDim" onPress={() => (field.current?.setText(''), setQuery(''))} />
-            ) : (
-              <View layout={{ width: t.space.sm }} />
-            )}
-          </View>
-        </View>
-      )}
-
-      <ScrollView layout={{ flex: 1 }}>
-        <ScrollViewContent layout={{ paddingBottom: insets.bottom + t.space.lg }}>
-          {waiting > 0 && !searching && (
-            <View layout={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.xs, paddingBottom: t.space.md }}>
-              <Tap onPress={() => nav.push('NeedsYou')} label={`${waiting} question${waiting === 1 ? '' : 's'} need you`} layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingHorizontal: t.space.md, minHeight: 48 }} style={{ background: t.c.wash, cornerRadius: t.radius.control }}>
-                <Glyph status="ask" />
-                <Txt variant="body" tone="bright" layout={{ flex: 1 }}>{waiting === 1 ? '1 question needs you' : `${waiting} questions need you`}</Txt>
-                <Icon name="chevronRight" size={16} tone="textDim" />
-              </Tap>
-            </View>
-          )}
+  return (
+    <Page title="CHANNELS" shown={shown} titleKeys={<RoundKey glass icon="find" label={searching ? 'Close search' : 'Search channels'} onPress={toggleSearch} selected={searching} />} field={searchField} {...(searching ? { onTapOutside: () => query === '' && setSearching(false) } : {})}>
           {openError && <Txt variant="meta" tone="error" layout={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.sm }}>{openError}</Txt>}
 
           {play === null && playError ? (
@@ -236,7 +187,7 @@ export function HomeScreen() {
               <DotFace critter={LEAD_CRITTER} size={96} mood={online ? 'idle' : 'asleep'} />
               <Txt variant="large" tone="bright">No channels yet</Txt>
               <Txt variant="read" tone="textSecondary">Each channel gets a captain that sends the work to a coder in each of its projects and tells you how it went.</Txt>
-              <Button label="New channel" icon="plus" kind="primary" size="lg" onPress={() => nav.push('NewChannel')} disabled={!online} />
+              <Button label="New channel" icon="plus" kind="primary" size="lg" onPress={() => setDockTab('newChannel')} disabled={!online} />
             </View>
           ) : matches.length === 0 ? (
             <Txt variant="meta" tone="textDim" layout={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.md }}>{`Nothing matches “${query.trim()}”.`}</Txt>
@@ -279,9 +230,65 @@ export function HomeScreen() {
               </View>
             </>
           )}
-        </ScrollViewContent>
-      </ScrollView>
-      <LinkPill layout={{ bottom: Math.max(insets.bottom, t.space.sm) + t.space.sm }} />
+    </Page>
+  )
+}
+
+/** How far the page coming in rises as it fades in. */
+const ARRIVE_RISE = 10
+
+/** One of Home's pages, laid over the others: it fades and rises in when shown, fades out when not, and only the shown one takes touches. */
+function PageLayer({ shown, children }: { shown: boolean; children: ReactNode }) {
+  const t = useTheme()
+  const reduced = useReducedMotion()
+  const ref = useRef<ViewRef>(null)
+  const first = useRef(true)
+  useLayoutEffect(() => {
+    const v = ref.current
+    if (!v) return
+    if (first.current || reduced) {
+      first.current = false
+      v.opacity = shown ? 1 : 0
+      v.setTranslation(0, 0, 0)
+      return
+    }
+    if (shown) v.setTranslation(0, ARRIVE_RISE, 0)
+    v.animate(t.motion.mediumMs / 1000, AnimationCurve.EaseOut, () => {
+      v.opacity = shown ? 1 : 0
+      v.setTranslation(0, 0, 0)
+    }).startAnimation()
+  }, [shown, reduced, t.motion.mediumMs])
+  return (
+    // Hidden layers lie over the shown one: they must let its touches through.
+    <AccessibleView hidden={!shown} isUserInteractionEnabled={shown} layout={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}>
+      <View ref={ref} isUserInteractionEnabled={shown} layout={{ flex: 1 }}>
+        {children}
+      </View>
+    </AccessibleView>
+  )
+}
+
+/**
+ * Where the app opens, and the pages the dock switches between in place: the channels, a new channel and
+ * the settings.
+ * They cross-fade under the dock, which stays put; a thread or the settings push over them.
+ */
+export function HomeScreen() {
+  const t = useTheme()
+  const tab = useDockTab()
+  // A new channel's page starts afresh after one is made.
+  const [made, setMade] = useState(0)
+  return (
+    <View layout={{ flex: 1 }} style={{ background: t.c.panel }}>
+      <PageLayer shown={tab === 'channels'}>
+        <ChannelsPage shown={tab === 'channels'} />
+      </PageLayer>
+      <PageLayer shown={tab === 'newChannel'}>
+        <NewChannelPage key={made} shown={tab === 'newChannel'} onMade={() => (setDockTab('channels'), setMade((n) => n + 1))} />
+      </PageLayer>
+      <PageLayer shown={tab === 'computer'}>
+        <SettingsPage shown={tab === 'computer'} />
+      </PageLayer>
     </View>
   )
 }

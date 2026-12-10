@@ -14,14 +14,20 @@ const MAX_PT = 13
 const MIN_PT = 10
 /** Rows a hair shorter than the line glyphs, so verticals join unbroken (desktop ROW). */
 const ROW = 1.16
+/** The last diagram's room: a new one draws at its size at once rather than again once measured. */
+let lastRoom = 0
 
 /** A mermaid diagram as ASCII box art (desktop MermaidBlock), inked by what each cell is. */
 export function Diagram({ diagram: d, background }: { diagram: DiagramData; background: string }) {
   const t = useTheme()
   const host = useRef<ViewRef>(null)
-  const [room, setRoom] = useState(0)
+  const [room, setRoom] = useState(lastRoom)
   useEffect(() => {
-    const id = setTimeout(() => setRoom(host.current?.getFrame().width ?? 0), 0)
+    const id = setTimeout(() => {
+      const w = host.current?.getFrame().width ?? 0
+      if (w > 0) lastRoom = w
+      setRoom(w)
+    }, 0)
     return () => clearTimeout(id)
   }, [])
   const size = room > 0 ? Math.max(MIN_PT, Math.min(MAX_PT, room / (d.cols * ADVANCE))) : MIN_PT

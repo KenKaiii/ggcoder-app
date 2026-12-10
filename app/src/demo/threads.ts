@@ -24,6 +24,7 @@ export function demoPlay(now: number, siteAsking: boolean): PlayState {
     about: { [APP]: 'The shop’s iPhone and web app (React).', [SITE]: 'The marketing site (Astro).' },
     watch: { ci: true, pr: true },
     projectWatch: {},
+    allowSteps: [],
     leadSessionPath: CAPTAIN_PATH,
     createdAt: new Date(now - 3 * 24 * 60 * MIN).toISOString(),
     dir: CHANNEL_DIR,
@@ -42,6 +43,7 @@ export function demoPlay(now: number, siteAsking: boolean): PlayState {
     about: {},
     watch: { ci: false, pr: true },
     projectWatch: {},
+    allowSteps: [],
     createdAt: new Date(now - 9 * 24 * 60 * MIN).toISOString(),
     dir: `${HOME}/.gg/play/channels/docs`,
     status: 'idle',
@@ -217,8 +219,10 @@ export function demoReply(text: string): string {
 }
 
 /** `ggcoder://demo?open=…`: a thread to open as the demo starts (for screenshots on the Simulator). */
-export function demoTarget(url: string): { sessionPath: string; cwd: string; play: { channelId: string; project: string | null } } | null {
+export function demoTarget(url: string): { sessionPath?: string; cwd: string; play?: { channelId: string; project: string | null } } | null {
   const open = new URLSearchParams(url.includes('?') ? url.slice(url.indexOf('?') + 1) : '').get('open')
+  if (open === 'docs') return { cwd: `${HOME}/.gg/play/channels/docs`, play: { channelId: 'docs', project: null } }
+  if (open === 'new') return { cwd: APP }
   if (open === 'captain') return { sessionPath: CAPTAIN_PATH, cwd: CHANNEL_DIR, play: { channelId: 'launch', project: null } }
   if (open === 'app') return { sessionPath: APP_PATH, cwd: APP, play: { channelId: 'launch', project: APP } }
   if (open === 'site') return { sessionPath: SITE_PATH, cwd: SITE, play: { channelId: 'launch', project: SITE } }

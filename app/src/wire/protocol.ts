@@ -126,6 +126,9 @@ export interface PlayWatch {
   pr: boolean
 }
 
+/** A kind of risky step a coder stops for: pushes, merges, branch deletes, installs, manifest and .env edits. */
+export type PlayRiskyKind = 'push' | 'merge' | 'branch-delete' | 'install' | 'deps' | 'env'
+
 export interface PlayChannel {
   id: string
   name: string
@@ -134,6 +137,8 @@ export interface PlayChannel {
   about: Record<string, string>
   watch: PlayWatch
   projectWatch: Record<string, PlayWatch>
+  /** Kinds of risky step this channel's coders take without asking. Absent from a desktop older than Approvals. */
+  allowSteps?: PlayRiskyKind[]
   leadSessionPath?: string
   createdAt: string
 }
@@ -147,6 +152,24 @@ export interface PlayCoderState {
   title: string
   status: PlayCoderStatus
   queued: number
+}
+
+/** A captain's memory entry (gg-protocol PlayMemory). */
+export type PlayMemoryKind = 'rule' | 'preference' | 'decision' | 'lesson' | 'fact'
+export interface PlayMemory {
+  id: string
+  text: string
+  kind: PlayMemoryKind
+  createdAt: string
+  confirmedAt: string
+  expiresAt?: string
+}
+/** GET /play/channels/:id/memory: the channel's entries and the facts every captain reads. */
+export interface PlayMemorySnapshot {
+  channel: PlayMemory[]
+  shared: PlayMemory[]
+  channelMax: number
+  sharedMax: number
 }
 
 export interface PlayChannelState extends PlayChannel {
@@ -202,6 +225,8 @@ export interface PlayChannelUpdateInput {
   name?: string
   watch?: Partial<PlayWatch>
   projectWatch?: { folder: string; watch: Partial<PlayWatch> }
+  /** Allows a kind of risky step for good (true) or makes it ask again (false). */
+  allowSteps?: Partial<Record<PlayRiskyKind, boolean>>
 }
 
 // ── Proof (gg-protocol proof.ts) ──

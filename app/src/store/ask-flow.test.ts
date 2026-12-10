@@ -19,7 +19,7 @@ describe('ask flow', () => {
   })
 
   test('Next pages forward, Submit sends every answer', () => {
-    let flow: phone.AskFlow = { ...phone.freshAskFlow('p'), picks: { a: ['2'] } }
+    let flow: phone.AskFlow = { ...phone.freshAskFlow(1), picks: { a: ['2'] } }
     const first = phone.advanceAsk(prompt, flow, '')
     expect(first.kind).toBe('page')
     if (first.kind !== 'page') return
@@ -30,8 +30,15 @@ describe('ask flow', () => {
   })
 
   test('Back keeps what was typed', () => {
-    const flow = { ...phone.freshAskFlow('p'), page: 2, texts: { m: 'x' } }
+    const flow = { ...phone.freshAskFlow(1), page: 2, texts: { m: 'x' } }
     expect(phone.backAsk(prompt, flow, 'half')).toEqual({ flow: { ...flow, page: 1, texts: { m: 'x', t: 'half' } }, input: 'x' })
+  })
+
+  test('a new card starts over even when its prompt id was used before', () => {
+    // Prompt ids restart per session: a finished 3-page "ask-1" must not leave the next "ask-1" past its only question.
+    const done = { ...phone.freshAskFlow(4), page: 2, picks: { a: ['2'] } }
+    expect(phone.askFlowFor(done, 9)).toEqual(phone.freshAskFlow(9))
+    expect(phone.askFlowFor(done, 4)).toBe(done)
   })
 
   test('the first open question, and the answered words', () => {
@@ -66,7 +73,7 @@ describe.skipIf(!existsSync(desktop))('parity with the desktop', () => {
       for (let page = 0; page < p.questions.length + 1; page++) {
         for (const picks of [{}, { a: ['One'] }, { a: ['2'], m: ['One'], c: ['One'] }] as Record<string, string[]>[]) {
           for (const input of ['', 'typed']) {
-            const flow = { promptId: p.id, page, picks, texts: { t: 'kept' } }
+            const flow = { askItemId: 1, page, picks, texts: { t: 'kept' } }
             expect(phone.advanceAsk(p, flow, input)).toEqual(d.advanceAsk(p, flow, input))
             expect(phone.backAsk(p, flow, input)).toEqual(d.backAsk(p, flow, input))
           }
@@ -74,4 +81,30 @@ describe.skipIf(!existsSync(desktop))('parity with the desktop', () => {
       }
     }
   })
+})
+
+test('the Needs-you sheet hands its answers and page to the question card, once', () => {
+  phone.seedAsk('ask-9', { plan: 'three', extras: ['a', 'b'] }, 2, true)
+  const seed = phone.takeAskSeed('ask-9')
+  expect(seed).toEqual({ page: 2, picks: { plan: ['three'], extras: ['a', 'b'] }, open: true, focus: true })
+  expect(phone.takeAskSeed('ask-9')).toBeUndefined()
+  expect(phone.openingAskFlow('play:ask-9', seed)).toEqual({ askItemId: 'play:ask-9', page: 2, picks: { plan: ['three'], extras: ['a', 'b'] }, texts: {} })
+  expect(phone.openingAskFlow(3, undefined)).toEqual(phone.freshAskFlow(3))
+})
+
+test("a question waiting as the thread opens starts minimised; one asked while you're there, or sent here to type, starts open", () => {
+  expect(phone.opensMinimised('m-1', false, 200)).toBe(true)
+  expect(phone.opensMinimised('m-2', false, phone.ASK_OPENING_MS + 1)).toBe(false)
+  expect(phone.opensMinimised('m-3', true, 200)).toBe(false)
+  // Kept as you left it.
+  phone.rememberAskMinimised('m-4', false)
+  expect(phone.opensMinimised('m-4', false, 200)).toBe(false)
+  phone.rememberAskMinimised('m-5', true)
+  expect(phone.opensMinimised('m-5', false, phone.ASK_OPENING_MS + 1)).toBe(true)
+})
+
+test('Needs you can open a card without the keyboard', () => {
+  phone.seedAsk('ask-10', {}, 0, false, true)
+  expect(phone.takeAskSeed('ask-10')).toEqual({ page: 0, picks: {}, open: true, focus: false })
+  expect(phone.opensMinimised('ask-10', true, 100)).toBe(false)
 })

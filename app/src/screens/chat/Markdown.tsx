@@ -10,6 +10,7 @@ import { gapBefore, isStep, proseRuns, READ_LEADING, segmentBlocks, type ProseRu
 import { cellMark, tableLayout } from '../../markdown/table'
 import { texToText } from '../../markdown/tex'
 import { useTheme } from '../../theme'
+import { dotGrid, FACE_VIEW, placeDots } from '../../ui/dot-critter'
 import { mix, over } from '../../theme/tokens'
 import { Button } from '../../ui/Button'
 import { toTextRuns } from '../../ui/runs'
@@ -20,6 +21,7 @@ import { Preview, type PreviewBody } from './Preview'
 import { ReplyImage } from './ReplyImage'
 import { ChatCard } from './ChatCard'
 import { CodeBlock } from './CodeBlock'
+import { playFace, usePlaySkin } from './play-skin'
 
 const openLink = (url: string) => {
   if (/^https?:\/\//i.test(url)) void Linking.openURL(url).catch(() => {})
@@ -174,6 +176,27 @@ function Table({ rows }: { rows: string[][] }) {
   )
 }
 
+/** A chip's face box, in points (desktop .md-mention-face). */
+const CHIP_FACE = 16
+
+/**
+ * `@name` runs for someone in this Play thread as chips: their face and name (desktop Markdown Mention).
+ * Anyone else, and every mention outside Play, stays text.
+ */
+function useMentionChips<R extends Run>(runs: readonly R[]): (R & { face?: number[] })[] {
+  const t = useTheme()
+  const skin = usePlaySkin()
+  return useMemo(() => {
+    if (!skin || !runs.some((r) => r.mention)) return runs as R[]
+    const art = Math.round((CHIP_FACE * 32) / Math.max(FACE_VIEW.w, FACE_VIEW.h))
+    return runs.map((r) => {
+      const face = r.mention ? playFace(skin, r.mention) : null
+      if (!face) return r
+      return { ...r, text: face.name, face: placeDots(dotGrid(face.critter, art), CHIP_FACE, t.play.tint[face.critter.tint]) }
+    })
+  }, [runs, skin, t])
+}
+
 interface ParagraphProps {
   runs: Run[]
   scale?: number
@@ -183,15 +206,16 @@ interface ParagraphProps {
   leading?: number
 }
 
-const sameRun = (a: Run, b: Run) => a.text === b.text && a.bold === b.bold && a.italic === b.italic && a.code === b.code && a.strike === b.strike && a.link === b.link
+const sameRun = (a: Run, b: Run) => a.text === b.text && a.bold === b.bold && a.italic === b.italic && a.code === b.code && a.strike === b.strike && a.link === b.link && a.mention === b.mention
 // A streaming reply re-parses every commit: a block whose text didn't change keeps its native text as it is.
 const sameParagraph = (a: ParagraphProps, b: ParagraphProps) =>
   a.scale === b.scale && a.tone === b.tone && a.ink === b.ink && a.leading === b.leading && a.runs.length === b.runs.length && a.runs.every((r, i) => sameRun(r, b.runs[i]!))
 
 const Paragraph = memo(function Paragraph({ runs, scale = 1, tone, ink = false, leading = READ_LEADING }: ParagraphProps) {
   const t = useTheme()
+  const chips = useMentionChips(runs)
   // Italics read a step quieter (desktop .markdown em).
-  const quiet: (Run & { color?: string })[] = runs.some((r) => r.italic) ? runs.map((r) => (r.italic ? { ...r, color: t.c.textSecondary } : r)) : runs
+  const quiet: (Run & { color?: string; face?: number[] })[] = chips.some((r) => r.italic) ? chips.map((r) => (r.italic ? { ...r, color: t.c.textSecondary } : r)) : chips
   return (
     <RichTextView
       runs={toTextRuns(quiet, scale)}
@@ -221,7 +245,8 @@ const Prose = memo(
     const dim = processColor(t.c.textDim)
     // Italics read a step quieter (desktop .markdown em).
     const quiet = processColor(t.c.textSecondary)
-    const text: TextRun[] = runs.map((r) => ({
+    const chips = useMentionChips(runs)
+    const text: TextRun[] = chips.map((r) => ({
       text: r.text,
       bold: r.bold ?? false,
       italic: r.italic ?? false,
@@ -232,6 +257,7 @@ const Prose = memo(
       gapBefore: r.gapBefore,
       ...(r.marker ? { color: dim } : r.italic ? { color: quiet } : {}),
       ...(r.link ? { link: r.link } : {}),
+      ...(r.face ? { face: r.face } : {}),
       ...(r.indent !== undefined ? { indent: r.indent, firstIndent: r.firstIndent ?? r.indent } : {}),
       ...(r.heading !== undefined ? { heading: r.heading } : {}),
     }))
@@ -252,6 +278,31 @@ const Prose = memo(
   },
   (a, b) => a.ink === b.ink && a.runs.length === b.runs.length && a.runs.every((r, i) => sameProseRun(r, b.runs[i]!)),
 )
+
+/** Recent replies' blocks by text: a row bound again (scrolled back to, reopened) doesn't parse again. */
+const BLOCKS_MAX = 200
+const parsed = new Map<string, Block[]>()
+
+function blocksOf(text: string): Block[] {
+  const hit = parsed.get(text)
+  if (hit) {
+    parsed.delete(text)
+    parsed.set(text, hit)
+    return hit
+  }
+  const blocks = parseBlocks(text)
+  parsed.set(text, blocks)
+  while (parsed.size > BLOCKS_MAX) parsed.delete(parsed.keys().next().value!)
+  return blocks
+}
+
+/**
+ * Parse a finished reply and lay out its diagrams before its row is drawn: the list builds a row
+ * while the screen waits on it, and this work then needn't happen there.
+ */
+export function warmMarkdown(text: string): void {
+  for (const b of blocksOf(text)) if (b.type === 'code' && !b.open && b.lang.toLowerCase() === 'mermaid') layoutMermaid(b.text)
+}
 
 /** A block's text, for the fold's size budget. */
 function blockText(b: Block): string {
@@ -278,7 +329,7 @@ function blockText(b: Block): string {
  */
 export const Markdown = memo(function Markdown({ text, ink = false }: { text: string; ink?: boolean }) {
   const t = useTheme()
-  const blocks = useMemo(() => parseBlocks(text), [text])
+  const blocks = useMemo(() => blocksOf(text), [text])
   // A reply past 8 KB shows its leading blocks until asked (desktop collapse.ts); the choice outlives a recycled row.
   const visibleCount = useMemo(() => visibleBlockCount(blocks.map(blockText)), [blocks])
   const [expanded, setExpanded] = useRememberedToggle(visibleCount < blocks.length ? contentKey('markdown', text) : null, false)

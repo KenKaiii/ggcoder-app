@@ -126,6 +126,7 @@ describe('PhoneLink', () => {
     links.push(revoked)
     revoked.start()
     await until(() => revoked.status === 'unpaired')
+    expect(revoked.reason).toBe('This phone is no longer paired.')
 
     const pc2 = new FakeComputer()
     const { creds: c2 } = await paired(pc2)

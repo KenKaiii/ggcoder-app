@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { autopilotCopy, describeCompaction, describeHook, describePlanDecision, describeSecurityBlock, dotLookFor, hashKey, pickCritter, summarizeCritters, CRITTER_IDS } from './notice-copy'
+import { autopilotCopy, describeCompaction, describeHook, describePlanDecision, describeSecurityBlock, dotLookFor, hashKey, pickCritter, playFromCopy, summarizeCritters, CRITTER_IDS, PLAY_FROM_LINES } from './notice-copy'
 import type { SubAgentLine } from './types'
 
 describe('picking', () => {
@@ -24,6 +24,18 @@ describe('copy', () => {
     expect(describeHook('ideal', 'hook-1')).toMatch(/^A critter is /)
     expect(describeHook('verification', 'hook-1', 'check_review')).toMatch(/test|check/)
     expect(describeHook('loop_break', 'hook-9')).toBe(describeHook('loop_break', 'hook-9'))
+  })
+  test("a Play message's lead-in varies by key, stays put, and leads into the name", () => {
+    const keys = Array.from({ length: 40 }, (_, i) => `shop-app\njob ${i}`)
+    for (const kind of ['message', 'reply'] as const) {
+      const seen = new Set(keys.map((k) => playFromCopy(kind, k)))
+      expect(seen.size).toBeGreaterThan(1)
+      for (const line of seen) {
+        expect(PLAY_FROM_LINES[kind] as readonly string[]).toContain(line)
+        expect(line).toMatch(/ (from|by)$/)
+      }
+      expect(playFromCopy(kind, keys[0]!)).toBe(playFromCopy(kind, keys[0]!))
+    }
   })
   test('compaction', () => {
     expect(describeCompaction('done', 'c', 40, 3)).toMatch(/40.*3/)

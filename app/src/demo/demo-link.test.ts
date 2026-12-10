@@ -92,7 +92,9 @@ describe('demo links', () => {
   test('?open= names a thread to open; anything else opens Play home', async () => {
     const { demoTarget } = await import('./threads')
     expect(demoTarget('ggcoder://demo?open=app')?.sessionPath).toBe(APP_PATH)
-    expect(demoTarget('ggcoder://demo?open=captain')?.play.project).toBe(null)
+    expect(demoTarget('ggcoder://demo?open=captain')?.play?.project).toBe(null)
+    expect(demoTarget('ggcoder://demo?open=docs')).toEqual({ cwd: expect.stringContaining('/channels/docs'), play: { channelId: 'docs', project: null } })
+    expect(demoTarget('ggcoder://demo?open=new')?.sessionPath).toBeUndefined()
     expect(demoTarget('ggcoder://demo')).toBe(null)
   })
 })

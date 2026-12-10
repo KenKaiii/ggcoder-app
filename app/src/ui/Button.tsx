@@ -11,7 +11,7 @@ import { KEY_SIZES, keyHit, type KeySize } from './key-sizes'
 export interface ButtonProps {
   label: string
   onPress: () => void
-  /** primary: the one bright fill on a screen. plain: a faint wash. text: words only. danger: words in error ink. */
+  /** primary: bright ink on glass, the screen's main act. plain: quieter ink on glass. text: words only. danger: words in error ink. */
   kind?: 'primary' | 'plain' | 'text' | 'danger'
   /** sm in the chat, md (the default) in sheets, lg for a sheet's main actions. */
   size?: KeySize
@@ -23,12 +23,12 @@ export interface ButtonProps {
   haptic?: HapticKind
 }
 
-/** The desktop key: 8pt corners, a wash fill, secondary ink, medium weight; the primary is the brightest ink as a fill. */
+/** A capsule key on the system's glass: the primary in bright ink, semibold; plain in secondary ink. Text and danger are words only. */
 export function Button({ label, onPress, kind = 'plain', size = 'md', icon, disabled, busy, hint, layout, haptic }: ButtonProps) {
   const t = useTheme()
   const k = KEY_SIZES[size]
-  const fill = kind === 'primary' ? t.c.bright : kind === 'plain' ? t.c.wash : undefined
-  const ink = kind === 'primary' ? t.c.onBright : kind === 'danger' ? t.c.error : t.c.textSecondary
+  const glass = kind === 'primary' || kind === 'plain'
+  const ink = kind === 'primary' ? t.c.bright : kind === 'danger' ? t.c.error : t.c.textSecondary
   const words = kind === 'text' || kind === 'danger'
   return (
     <Tap
@@ -47,11 +47,13 @@ export function Button({ label, onPress, kind = 'plain', size = 'md', icon, disa
           minHeight: k.height,
           paddingHorizontal: words ? Math.round(k.pad / 2) : k.pad,
           gap: size === 'sm' ? 6 : t.space.sm,
+          ...(glass ? { overflow: 'hidden' as const } : {}),
         }}
-        style={{ cornerRadius: t.radius.key, ...(fill ? { background: fill } : {}) }}
+        style={{ cornerRadius: k.height / 2 }}
       >
+        {glass && <Glass />}
         {icon && <Icon name={icon} size={k.icon} color={ink} />}
-        <Text fontSize={k.text} fontWeight="medium" lineHeight={Math.round(k.text * 1.25)} color={ink} numberOfLines={1}>
+        <Text fontSize={k.text} fontWeight={kind === 'primary' ? 'semibold' : 'medium'} lineHeight={Math.round(k.text * 1.25)} color={ink} numberOfLines={1}>
           {busy ? `${label}…` : label}
         </Text>
       </View>

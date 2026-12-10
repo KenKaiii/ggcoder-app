@@ -17,11 +17,15 @@ import type {
   PlayWatch,
   VisualMedia,
   WorkspaceMode,
+  PlayMemorySnapshot,
 } from '../wire/protocol'
 import { itemsFromHistory, type HistoryEntry } from './history'
+import { lateAnswerText } from './late-answer'
+import { parseMemorySnapshot } from './play-memory'
 import { fetchRecording, type MediaPart, type RecordingPlayer } from './media'
 import { allWatch, folderName, projectWatchOf, type PlayAt } from './play'
 import {
+  addAnswerMessage,
   addUserMessage,
   answerAsk,
   clearElicit,
@@ -410,6 +414,11 @@ export class AppStore {
     }
   }
 
+  /** More › New session: the computer starts this thread afresh in its project; its reset clears the chat. */
+  async newSession(key: string): Promise<void> {
+    await this.callIn(key, 'POST', '/new-session', {})
+  }
+
   cancel(key: string): Promise<unknown> {
     return this.callIn(key, 'POST', '/cancel', { source: 'phone' })
   }
@@ -539,12 +548,30 @@ export class AppStore {
   }
 
   /** Read a project again; its new description arrives with the next Play state. */
+  /** A captain's memory and the facts every captain reads (the Space's Memory tab). */
+  async channelMemory(id: string): Promise<PlayMemorySnapshot> {
+    const raw = await this.home<unknown>('GET', `/play/channels/${encodeURIComponent(id)}/memory`)
+    const snapshot = parseMemorySnapshot(raw)
+    if (!snapshot) throw new Error("Couldn't read this channel's memory.")
+    return snapshot
+  }
+
+  /** Deletes one memory entry; the captain hears at its next turn. */
+  async forgetMemory(id: string, memoryId: string): Promise<void> {
+    await this.home('DELETE', `/play/channels/${encodeURIComponent(id)}/memory/${encodeURIComponent(memoryId)}`)
+  }
+
   async refreshAbout(id: string, folder: string): Promise<void> {
     await this.home('POST', `/play/channels/${encodeURIComponent(id)}/about/refresh`, { folder })
   }
 
   /** Answer a captain's or coder's open question from the Needs-you sheet. */
-  async answerRequest(request: Pick<PlayRequest, 'sessionId' | 'askId'>, answers: AskAnswers): Promise<void> {
+  /** Answers a Play question. `key`: the thread it was answered in, which shows the answer as your message. */
+  async answerRequest(request: Pick<PlayRequest, 'sessionId' | 'askId'> & { questions?: readonly { id: string; question: string }[] }, answers: AskAnswers, key?: string): Promise<void> {
     await this.home('POST', '/play/answer', { sessionId: request.sessionId, askId: request.askId, answers })
+    if (key && request.questions?.length) {
+      const text = lateAnswerText(request.questions, answers)
+      this.view(key, (v) => addAnswerMessage(v, text, this.now()))
+    }
   }
 }

@@ -1,6 +1,6 @@
 // Play's pure helpers, ported from the desktop (gg-app PlaySidebar.tsx, PlayView.tsx,
-// PlayChannelNew.tsx, play-watch.ts, CritterMark.tsx): unread counts, row lines,
-// which thread a session is, watchers, and a coder's face.
+// PlayChannelNew.tsx, play-watch.ts, PlayApprovalToggles.tsx, CritterMark.tsx): unread counts,
+// row lines, which thread a session is, watchers, approvals, and a coder's face.
 import type {
   PlayAskQuestion,
   PlayChannel,
@@ -8,6 +8,7 @@ import type {
   PlayCoderState,
   PlayCritter,
   PlayRequest,
+  PlayRiskyKind,
   PlayState,
   PlayTint,
   PlayWatch,
@@ -134,7 +135,7 @@ export function needsYou(state: PlayState | null): { request: PlayRequest; chann
 
 // ── The thread's tray (PlayRequestsTray.tsx) ──
 
-/** The quick answers a request offers in the tray: Approve/Reject, or a short choice's options. */
+/** The quick answers a request offers in the tray: Approve/Reject, or a short choice's options (a risky step's Reject, This job, Allow once). */
 export function quickAnswers(question: PlayAskQuestion): { label: string; value: string; primary: boolean }[] | null {
   if (question.kind === 'confirm') {
     return [
@@ -169,9 +170,18 @@ export function requestsFor(requests: readonly PlayRequest[], place: PlayTrayPla
   })
 }
 
-/** A thread's tray: its requests, less the ones already open in its own question panel (so nothing shows twice). */
-export function trayRequests(requests: readonly PlayRequest[], place: PlayTrayPlace | null, sessionId: string | null, openAskIds: readonly string[]): PlayRequest[] {
-  return requestsFor(requests, place).filter((r) => !(sessionId !== null && r.sessionId === sessionId && openAskIds.includes(r.askId)))
+/** A thread's tray: its requests, less this thread's own, which its question card above the input asks. */
+export function trayRequests(requests: readonly PlayRequest[], place: PlayTrayPlace | null, sessionId: string | null): PlayRequest[] {
+  return requestsFor(requests, place).filter((r) => sessionId === null || r.sessionId !== sessionId)
+}
+
+/**
+ * The thread's own open Play question when its transcript holds none (`held`: the question ids it does
+ * hold, open, answered or skipped), so the question card asks it and the message box answers it.
+ */
+export function ownRequest(requests: readonly PlayRequest[], sessionId: string | null, held: readonly string[]): PlayRequest | null {
+  if (sessionId === null) return null
+  return requests.find((r) => r.sessionId === sessionId && r.questions.length > 0 && !held.includes(r.askId)) ?? null
 }
 
 // ── Watchers (play-watch.ts) ──
@@ -190,6 +200,23 @@ export function allWatch(channel: WatchedChannel): { ci: PlayWatchAcross; pr: Pl
     return on === channel.folders.length ? true : on === 0 ? false : 'mixed'
   }
   return { ci: across('ci'), pr: across('pr') }
+}
+
+// ── Approvals (PlayApprovalToggles.tsx) ──
+
+/** Each kind of risky step a coder stops for, in the desktop's order. */
+export const APPROVALS: readonly { kind: PlayRiskyKind; label: string; what: string }[] = [
+  { kind: 'push', label: 'Pushes', what: 'pushes' },
+  { kind: 'merge', label: 'Merges', what: 'merges' },
+  { kind: 'branch-delete', label: 'Branch deletes', what: 'branch deletes' },
+  { kind: 'install', label: 'Installs', what: 'installs' },
+  { kind: 'deps', label: 'Dependency edits', what: 'dependency edits' },
+  { kind: 'env', label: '.env edits', what: '.env edits' },
+]
+
+/** The kinds a channel allows after a change (true: allowed for good, false: asks again), as the desktop saves them. */
+export function withApprovals(allowed: readonly PlayRiskyKind[], allow: Partial<Record<PlayRiskyKind, boolean>>): PlayRiskyKind[] {
+  return APPROVALS.map((a) => a.kind).filter((k) => allow[k] ?? allowed.includes(k))
 }
 
 // ── Faces (CritterMark.tsx dotLookFor) ──
