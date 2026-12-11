@@ -10,7 +10,7 @@ function Root({ window }: { window: Window }) {
   const prefs = usePrefs()
   const [splash, setSplash] = useState(true)
   const [appReady, setAppReady] = useState(false)
-  // The native launch screen hands over to the same GG drawn by React.
+  // The native launch screen is the bare backdrop; React's splash forms the face on it.
   useLayoutEffect(() => window.hideSplashScreen(), [window])
   // UIKit's own pieces (text fields, sheets, the keyboard) follow the chosen theme too.
   useEffect(() => Appearance.setColorScheme(prefs.theme === 'system' ? 'auto' : prefs.theme), [prefs.theme])

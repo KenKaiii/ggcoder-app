@@ -76,15 +76,12 @@ export function ChatCard({ label, head, title, foot, children }: ChatCardProps) 
         {foot && (
           <>
             <Rule />
-            <View layout={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: t.space.sm, paddingLeft: PAD, paddingRight: t.space.sm, minHeight: 44 }}>
-              <View layout={{ flexDirection: 'row', alignItems: 'center', gap: foot.icon || foot.glyph ? 6 : 0, flexShrink: 1, paddingVertical: t.space.sm }}>
-                {foot.glyph ? <Glyph status={foot.glyph} size={14} /> : foot.icon ? <Icon name={foot.icon} size={14} tone="textSecondary" /> : null}
-                <Txt variant="meta" tone={foot.tone ?? 'textSecondary'} fontWeight="semibold">{foot.state}</Txt>
-                {/* ui-design: keep middot-join — the desktop's chat-card foot, "<b>State</b> · detail" (PrCard, ProofCard) */}
-                {foot.detail ? <Txt variant="meta" tone="textMuted" numberOfLines={1} layout={{ flexShrink: 1 }}>{` · ${foot.detail}`}</Txt> : null}
-              </View>
-              {foot.actions ? <View layout={{ flexDirection: 'row', gap: t.space.sm, marginLeft: 'auto' }}>{foot.actions}</View> : null}
-            </View>
+            <CardFoot {...(foot.actions ? { actions: foot.actions } : {})}>
+              {foot.glyph ? <Glyph status={foot.glyph} size={12} /> : foot.icon ? <Icon name={foot.icon} size={14} tone="textSecondary" /> : null}
+              <Txt variant="meta" tone={foot.tone ?? 'textSecondary'} fontWeight="semibold">{foot.state}</Txt>
+              {/* ui-design: keep middot-join — the desktop's chat-card foot, "<b>State</b> · detail" (PrCard, ProofCard) */}
+              {foot.detail ? <Txt variant="meta" tone="textMuted" numberOfLines={1} layout={{ flexShrink: 1, marginLeft: -2 }}>{`· ${foot.detail}`}</Txt> : null}
+            </CardFoot>
           </>
         )}
       </CardBox>
@@ -99,7 +96,7 @@ export function ChatCardLine({ status, word, label, onRef, refSpoken, title }: {
     <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, minHeight: 44 }}>
       <Glyph status={status} />
       <Txt variant="body" tone="textSecondary">{word}</Txt>
-      {onRef ? <CardLink label={label} {...(refSpoken ? { spoken: refSpoken } : {})} onPress={onRef} mono /> : <Text font={t.mono} fontSize={12} lineHeight={16} color={t.c.textDim}>{label}</Text>}
+      {onRef ? <CardLink label={label} {...(refSpoken ? { spoken: refSpoken } : {})} onPress={onRef} mono /> : <Text font={t.mono} fontSize={12} lineHeight={16} color={t.c.textMuted}>{label}</Text>}
       {title ? <Txt variant="body" tone="textMuted" numberOfLines={1} layout={{ flex: 1 }}>{title}</Txt> : null}
     </View>
   )

@@ -13,7 +13,7 @@ describe('palette contrast (WCAG 2.2 AA)', () => {
       well: over(c.well, c.panel),
       code: over(c.codeBg, c.glass),
     }
-    for (const [ink, color] of Object.entries({ text: c.text, textSecondary: c.textSecondary, textMuted: c.textMuted, textDim: c.textDim })) {
+    for (const [ink, color] of Object.entries({ text: c.text, textSecondary: c.textSecondary, textMuted: c.textMuted })) {
       for (const [surface, fill] of Object.entries(surfaces)) {
         test(`${name}: ${ink} on ${surface} ≥ 4.5`, () => {
           expect(contrast(color, fill)).toBeGreaterThanOrEqual(4.5)
@@ -91,7 +91,7 @@ describe('preview cards (charts and diagrams)', () => {
       }
     })
     test(`${name}: chart labels and diagram text read on the card`, () => {
-      for (const ink of [c.textMuted, c.textSecondary, c.textDim]) expect(contrast(ink, card)).toBeGreaterThanOrEqual(4.5)
+      for (const ink of [c.textMuted, c.textSecondary]) expect(contrast(ink, card)).toBeGreaterThanOrEqual(4.5)
     })
     test(`${name}: diagram wires, boxes and arrows hold 3:1 on the card`, () => {
       for (const t of [0.48, 0.42, 0.34]) expect(contrast(mix(c.text, card, t), card)).toBeGreaterThanOrEqual(3)

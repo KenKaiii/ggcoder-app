@@ -5,6 +5,8 @@
 /** Shades from empty to full, as the dissolve paints them. */
 export const SHADES = ' .·░▒▓█'
 export const ASCII_COOL_S = 0.7
+// The splash's bead face grows · → • → ●, so those count as denser too.
+const BEAD_SHADES: Readonly<Record<string, number>> = { '•': 4, '●': 6 }
 
 // Block shades draw lighter than their name on screen (measured: ▓ in dark ink on the light panel is under 3:1),
 // so titles set the letters' bodies solid and keep only ░ as a soft edge.
@@ -36,7 +38,7 @@ export function stepAsciiHeat(text: string, state: AsciiHeat, dt: number): Uint8
   const levels = new Uint8Array(n)
   for (let i = 0; i < n; i++) {
     const ch = text[i]!
-    const shade = ch === '\n' ? -1 : SHADES.indexOf(ch)
+    const shade = ch === '\n' ? -1 : (BEAD_SHADES[ch] ?? SHADES.indexOf(ch))
     const denser = !resized && shade > state.shade[i]!
     state.heat[i] = denser ? 1 : Math.max(0, state.heat[i]! - cooling)
     state.shade[i] = shade

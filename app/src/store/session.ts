@@ -998,6 +998,17 @@ export function answerAsk(prev: SessionView, promptId: string, answers: AskAnswe
   return draft.s
 }
 
+/** A send that didn't reach the computer: the question is open again, with the answers it had before. */
+export function reopenAsk(prev: SessionView, promptId: string, answers: AskAnswers | undefined): SessionView {
+  const draft = new Draft(prev)
+  draft.map((it) => {
+    if (it.kind !== 'ask' || it.prompt.id !== promptId) return it
+    const { sent: _sent, answers: _answers, ...rest } = it
+    return answers ? { ...rest, answers } : rest
+  })
+  return draft.s
+}
+
 export function skipAsk(prev: SessionView, promptId: string): SessionView {
   const draft = new Draft(prev)
   draft.map((it) => (it.kind === 'ask' && it.prompt.id === promptId ? { ...it, cancelled: true } : it))

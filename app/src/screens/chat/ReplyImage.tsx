@@ -61,7 +61,7 @@ export function ReplyImage({ src, alt }: { src: string; alt: string }) {
   const name = alt || fileName(src)
   let body
   if (url === undefined) {
-    body = <Txt variant="meta" tone="textDim">{`Loading image ${fileName(src)}…`}</Txt>
+    body = <Txt variant="meta" tone="textMuted">{`Loading image ${fileName(src)}…`}</Txt>
   } else if (url === null) {
     // A web image, or a file that couldn't be read: say so, and link what can be opened.
     const runs = WEB.test(src) ? [{ text: "Couldn't show image: " }, { text: name, link: src }] : [{ text: `Couldn't show image ${name}${loaded?.error ? `: ${loaded.error}` : ''}` }]
@@ -69,7 +69,7 @@ export function ReplyImage({ src, alt }: { src: string; alt: string }) {
       <RichTextView
         runs={toTextRuns(runs)}
         fontSize={t.type.meta}
-        color={t.c.textDim}
+        color={t.c.textMuted}
         linkColor={t.c.bright}
         onLinkPress={(u) => {
           if (WEB.test(u)) void Linking.openURL(u).catch(() => {})
@@ -92,10 +92,10 @@ export function ReplyImage({ src, alt }: { src: string; alt: string }) {
         <Tap onPress={() => viewImages([{ src: url, path: local ?? name }], 0)} label={alt ? `Image: ${alt}` : `Image ${fileName(src)}`} hint="Opens it full screen, to zoom in" layout={{ width: Math.round(w), height: Math.round(h) }}>
           <Image image={loader} resizeMode="contain" layout={{ width: Math.round(w), height: Math.round(h) }} style={{ cornerRadius: t.radius.panel }} />
         </Tap>
-        {local && <Txt variant="caption" tone="textDim" numberOfLines={1}>{name}</Txt>}
+        {local && <Txt variant="caption" tone="textMuted" numberOfLines={1}>{name}</Txt>}
       </View>
     ) : (
-      <Txt variant="meta" tone="textDim">{`Couldn't show image ${name}`}</Txt>
+      <Txt variant="meta" tone="textMuted">{`Couldn't show image ${name}`}</Txt>
     )
   }
   return <View ref={host} layout={{ marginVertical: t.space.xs }}>{body}</View>

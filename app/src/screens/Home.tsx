@@ -70,12 +70,12 @@ function Row({ face, name, chip, preview, count, label, hint, onPress, onLongPre
       <View layout={{ flex: 1, gap: 2 }}>
         <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
           <Txt variant={coder ? 'read' : 'title'} tone="bright" fontWeight="semibold" numberOfLines={1} layout={{ flexShrink: 1 }}>{name}</Txt>
-          {chip ? <Txt variant="meta" tone="textDim" numberOfLines={1}>{chip}</Txt> : null}
+          {chip ? <Txt variant="meta" tone="textMuted" numberOfLines={1}>{chip}</Txt> : null}
           <View layout={{ flex: 1 }} />
           <Count n={count} />
         </View>
         <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
-          {preview.mark && <Glyph status={preview.mark} size={12} />}
+          <Glyph status={preview.mark ?? 'idle'} size={12} />
           {/* A running line shines as the desktop's does; an asking one reads in coral. */}
           <View layout={{ flex: 1 }}>
             <Pulse
@@ -180,7 +180,7 @@ function ChannelsPage({ shown }: { shown: boolean }) {
           ) : play === null ? (
             <View layout={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center', paddingHorizontal: t.space.gutter, paddingTop: t.space.md }}>
               <Glyph status={online ? 'run' : 'idle'} />
-              <Txt variant="meta" tone="textDim" layout={{ flex: 1 }}>{online ? 'Loading the channels…' : 'The channels load once your computer is connected.'}</Txt>
+              <Txt variant="meta" tone="textMuted" layout={{ flex: 1 }}>{online ? 'Loading the channels…' : 'The channels load once your computer is connected.'}</Txt>
             </View>
           ) : play.channels.length === 0 ? (
             <View layout={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.xxl, gap: t.space.lg }}>
@@ -190,7 +190,7 @@ function ChannelsPage({ shown }: { shown: boolean }) {
               <Button label="New channel" icon="plus" kind="primary" size="lg" onPress={() => setDockTab('newChannel')} disabled={!online} />
             </View>
           ) : matches.length === 0 ? (
-            <Txt variant="meta" tone="textDim" layout={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.md }}>{`Nothing matches “${query.trim()}”.`}</Txt>
+            <Txt variant="meta" tone="textMuted" layout={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.md }}>{`Nothing matches “${query.trim()}”.`}</Txt>
           ) : (
             <>
               <View>

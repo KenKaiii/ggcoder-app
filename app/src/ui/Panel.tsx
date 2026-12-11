@@ -59,11 +59,11 @@ export function Panel({ loaded, empty, children, footer }: { loaded: Pick<Loaded
           {loaded.loading && loaded.data === null && !loaded.error && (
             <View layout={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center' }}>
               <Glyph status="run" />
-              <Txt variant="meta" tone="textDim">Loading…</Txt>
+              <Txt variant="meta" tone="textMuted">Loading…</Txt>
             </View>
           )}
           {loaded.data !== null && children}
-          {loaded.data !== null && empty ? <Txt variant="meta" tone="textDim">{empty}</Txt> : null}
+          {loaded.data !== null && empty ? <Txt variant="meta" tone="textMuted">{empty}</Txt> : null}
         </ScrollViewContent>
       </ScrollView>
       {footer ? <View layout={{ padding: t.space.gutter, gap: t.space.sm }}>{footer}</View> : null}
@@ -83,7 +83,7 @@ export function PanelRow({ status, title, detail, trailing }: { status?: Paramet
       )}
       <View layout={{ flex: 1, gap: 2 }}>
         <Txt variant="body" tone="text">{title}</Txt>
-        {detail ? <Txt variant="caption" tone="textDim">{detail}</Txt> : null}
+        {detail ? <Txt variant="caption" tone="textMuted">{detail}</Txt> : null}
       </View>
       {trailing}
     </View>

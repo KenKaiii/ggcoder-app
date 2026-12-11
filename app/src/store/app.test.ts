@@ -117,6 +117,21 @@ describe('AppStore', () => {
     expect(store.getState().sessions[key]!.sessionPath).toBe('/s/b.jsonl')
   })
 
+  test("an answer that doesn't reach the computer opens the question again", async () => {
+    const { store, pc } = await setup()
+    const key = await store.openSession({ cwd: '/p' })
+    pc.send(pc.live().at(-1)!, { t: 'evt', session: 'sid1', type: 'ask_user', data: { id: 'q2', questions: [{ id: 'a', question: 'A?', kind: 'text' }] } })
+    await until(() => store.getState().sessions[key]!.view.items.some((i) => i.kind === 'ask'))
+    pc.handler = (msg, reply) => {
+      if (msg.t === 'req') reply({ t: 'res', id: msg.id, status: 500, body: { error: 'The computer went away.' } })
+    }
+    await expect(store.answer(key, 'q2', { a: 'yes' })).rejects.toThrow('The computer went away.')
+    const ask = store.getState().sessions[key]!.view.items.find((i) => i.kind === 'ask')
+    expect(ask).toMatchObject({ kind: 'ask', prompt: { id: 'q2' } })
+    expect(ask && 'sent' in ask ? ask.sent : undefined).toBeUndefined()
+    expect(ask && 'answers' in ask ? ask.answers : undefined).toBeUndefined()
+  })
+
   test('reopens its sessions by file after the computer comes back', async () => {
     const { store, pc, opened, bump } = await setup()
     const key = await store.openSession({ sessionPath: '/s/a.jsonl', cwd: '/p' })

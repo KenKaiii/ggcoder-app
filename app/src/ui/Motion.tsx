@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { AnimationCurve, View, type ViewProps, type ViewRef } from 'nitro-ui-renderer'
 import { useReducedMotion } from '../store/prefs'
+import { useFold } from './spring'
 import { useTheme } from '../theme'
 
 /** Width of the sweeping bar, in points. */
@@ -306,4 +307,19 @@ export function useSwap<T>(value: T): { shown: T; ref: RefObject<ViewRef | null>
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown])
   return { shown, ref }
+}
+
+/**
+ * Its child opens and folds away in the spring (useFold) rather than in one frame, and unmounts once
+ * folded. `collapse`: extra layout while folded, as a negative margin that takes back a parent's gap.
+ */
+export function Fold({ present, appear, collapse, children }: { present: boolean; appear?: boolean; collapse?: NonNullable<ViewProps['layout']>; children: ReactNode }) {
+  const ref = useRef<ViewRef>(null)
+  const { mounted, folded } = useFold(present, ref, appear)
+  if (!mounted) return null
+  return (
+    <View ref={ref} layout={{ overflow: 'hidden', ...(folded ? { height: 0, ...collapse } : {}) }} style={{ opacity: folded ? 0 : 1 }} isUserInteractionEnabled={present}>
+      {children}
+    </View>
+  )
 }

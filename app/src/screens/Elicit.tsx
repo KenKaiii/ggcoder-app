@@ -42,22 +42,22 @@ export function ElicitScreen() {
       footer={
         prompt && (
           <View layout={{ flexDirection: 'row', gap: t.space.sm }}>
-            <GlassKey label="Not now" onPress={() => void answer('cancel')} />
-            <GlassKey label="Decline" onPress={() => void answer('decline')} />
+            <GlassKey plain label="Not now" onPress={() => void answer('cancel')} />
+            <GlassKey plain label="Decline" onPress={() => void answer('decline')} />
             <GlassKey label="Send" onPress={() => void answer('accept')} disabled={missing} flex />
           </View>
         )
       }
     >
       <View layout={{ paddingHorizontal: t.space.gutter, gap: t.space.xs }}>
-        <Txt variant="meta" tone="textDim">{`${server} asks`}</Txt>
+        <Txt variant="meta" tone="textMuted">{`${server} asks`}</Txt>
         <Txt variant="read" tone="bright">{typeof prompt?.message === 'string' ? prompt.message : 'This request has been answered.'}</Txt>
       </View>
       {fields.map((f) => (
         <View key={f.name}>
           <PageLabel>{`${f.title}${f.required ? '' : ' (optional)'}`}</PageLabel>
           <View layout={{ paddingHorizontal: t.space.gutter, gap: t.space.sm }}>
-            {f.description ? <Txt variant="meta" tone="textDim">{f.description}</Txt> : null}
+            {f.description ? <Txt variant="meta" tone="textMuted">{f.description}</Txt> : null}
             {f.type === 'boolean' || f.options ? (
               <View layout={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
                 {(f.options ?? ['Yes', 'No']).map((o) => {

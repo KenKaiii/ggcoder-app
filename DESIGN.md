@@ -39,7 +39,7 @@ each section; when the desktop changes, this file follows it.
 - **Local (leads):** the desktop Studio sources. The palette is
   `gg-app/src/App.css:422-510`, the marks come from `StatusGlyph.tsx`, the heat
   from `ascii-heat.ts` and `Studio.css` (`ink-cool`), the splash from
-  `BootSplash.tsx` plus `vendor/ascii-rest/dissolve.ts`, the composer from
+  `BootSplash.tsx` plus `boot-face.ts`, the composer from
   `Composer.tsx`, and the transcript from `TranscriptRow.tsx`.
 - **Structure:** a home screen with the machine and the channels (each
   captain, then its live coders, as `PlaySidebar.tsx` lists them, with its
@@ -126,7 +126,7 @@ appearance unless Settings pins it.
 | text | `#dfe5eb` | `#14171b` | `--text` |
 | text secondary | `#bcc3cc` | `#333a42` | `--text-secondary` |
 | text muted | `#9da5af` | `#4f5761` | `--text-muted` |
-| text dim | `#8e96a1` | `#565e68`* | `--text-dim` |
+| text dim | — | — | `--text-dim`: the phone uses text muted, so quiet ink is one grey |
 | bright (now, primary fill) | `#fbfcfd` | `#07090b` | `--bright` |
 | on bright | `#14161a` | `#f6f7f9` | `--on-bright` |
 | heat | `#ff7a59` | `#b23a1c` | `--heat` |
@@ -253,7 +253,9 @@ glyph.
   line wait for the next line. The ink paints through TextKit 2 rendering
   attributes, so a line never lays out again for it. Reduce Motion shows the
   text as it arrives.
-- **ASCII (splash):** a cell whose shade ramp `" .·░▒▓█"` gets denser goes hot
+- **ASCII (splash):** the icon's bead face condenses from dust (1.2 s), holds
+  0.3 s, then dissolves (0.9 s) as the backdrop fades off the app. A cell whose
+  shade ramp `" .·░▒▓█"` (beads `·•●`) gets denser goes hot
   (heat), then warm (55% heat), then plain, over 0.7 s.
 
 ## Components and states

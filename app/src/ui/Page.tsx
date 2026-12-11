@@ -5,7 +5,7 @@ import { useNav } from '../navigation'
 import { useTheme } from '../theme'
 import { placeholderInk } from '../screens/chat/Composer'
 import { AsciiTitle } from './AsciiTitle'
-import { Glass, IconButton, ROUND_KEY } from './Button'
+import { Button, Glass, IconButton, ROUND_KEY } from './Button'
 import { FROST_REACH } from './FloatingHead'
 import { DotFace } from './DotFace'
 import { Icon } from './Icon'
@@ -15,6 +15,7 @@ import type { IconName } from './icons'
 import { Tap } from './Tap'
 import { Txt } from './Txt'
 import { useWindowInsets } from './window-insets'
+import { useSpringLayout } from './spring'
 import { useHideDock } from '../screens/AppDock'
 
 /** Every dock key: a 44pt circle, its whole face the hit. */
@@ -117,13 +118,13 @@ export function GlassRow({ icon, label, detail, hint, onPress, chevron = true, d
       <Glass />
       <View layout={{ width: LIT, height: LIT, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }} style={{ cornerRadius: LIT / 2 }}>
         <Glass />
-        <Icon name={icon} size={18} color={danger ? t.c.error : disabled ? t.c.textDim : t.c.bright} />
+        <Icon name={icon} size={18} color={danger ? t.c.error : disabled ? t.c.textMuted : t.c.bright} />
       </View>
       <View layout={{ flex: 1, gap: 2 }}>
-        <Txt variant="read" fontWeight="semibold" color={danger ? t.c.error : disabled ? t.c.textDim : t.c.bright} numberOfLines={1}>{label}</Txt>
-        {detail ? <Txt variant="meta" tone="textDim" numberOfLines={1}>{detail}</Txt> : null}
+        <Txt variant="read" fontWeight="semibold" color={danger ? t.c.error : disabled ? t.c.textMuted : t.c.bright} numberOfLines={1}>{label}</Txt>
+        {detail ? <Txt variant="meta" tone="textMuted" numberOfLines={1}>{detail}</Txt> : null}
       </View>
-      {chevron && <Icon name="chevronRight" size={16} tone="textDim" />}
+      {chevron && <Icon name="chevronRight" size={16} tone="textMuted" />}
     </Tap>
   )
 }
@@ -135,7 +136,7 @@ export function GlassChip({ label, on, onPress, disabled }: { label: string; on:
   return (
     <Tap onPress={onPress} label={label} selected={on} haptic="selection" {...(disabled ? { disabled } : {})} layout={{ height: CHIP, paddingHorizontal: t.space.md, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', ...(on ? {} : { borderWidth: 1 }) }} style={{ cornerRadius: CHIP / 2, borderColor: t.c.hairline }}>
       {on && <Glass />}
-      <Txt variant="body" tone={on ? 'bright' : disabled ? 'textDim' : 'textSecondary'} fontWeight={on ? 'semibold' : 'regular'}>{label}</Txt>
+      <Txt variant="body" tone={on ? 'bright' : disabled ? 'textMuted' : 'textSecondary'} fontWeight={on ? 'semibold' : 'regular'}>{label}</Txt>
     </Tap>
   )
 }
@@ -171,7 +172,7 @@ export function DockKey({ icon, size = 20, label, onPress, disabled, selected = 
     >
       <View layout={{ width: LIT, height: LIT, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }} style={{ cornerRadius: LIT / 2 }}>
         {selected && <Glass />}
-        <Icon name={icon} size={size} color={selected ? t.c.bright : disabled ? t.c.textDim : t.c.textSecondary} />
+        <Icon name={icon} size={size} color={selected ? t.c.bright : disabled ? t.c.textMuted : t.c.textSecondary} />
       </View>
       {children}
     </Tap>
@@ -222,8 +223,8 @@ export function GlassField({ icon, prefix, placeholder, onChange, inputRef }: { 
   return (
     <View layout={{ flexDirection: 'row', alignItems: 'center', height: KEY, paddingLeft: t.space.lg, gap: t.space.sm, overflow: 'hidden' }} style={{ cornerRadius: KEY / 2 }}>
       <Glass />
-      {icon && <Icon name={icon} size={16} tone="textDim" />}
-      {prefix && <Txt variant="read" tone="textDim">{prefix}</Txt>}
+      {icon && <Icon name={icon} size={16} tone="textMuted" />}
+      {prefix && <Txt variant="read" tone="textMuted">{prefix}</Txt>}
       <View layout={{ flex: 1, justifyContent: 'center' }}>
         {text === '' && (
           <View layout={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, justifyContent: 'center' }} isUserInteractionEnabled={false}>
@@ -233,7 +234,7 @@ export function GlassField({ icon, prefix, placeholder, onChange, inputRef }: { 
         <TextInput ref={field} onTextChanged={(c) => (setText(c.text), onChange(c.text))} layout={{ minHeight: KEY }} />
       </View>
       {text !== '' ? (
-        <IconButton icon="close" label="Clear" tone="textDim" onPress={() => (field.current?.setText(''), setText(''), onChange(''))} />
+        <IconButton icon="close" label="Clear" tone="textMuted" onPress={() => (field.current?.setText(''), setText(''), onChange(''))} />
       ) : (
         <View layout={{ width: t.space.md }} />
       )}
@@ -247,7 +248,7 @@ export function PageLabel({ children, count, icon }: { children: string; count?:
   return (
     <AccessibleView isElement role="header" label={count ? `${children}, ${count} picked` : children} layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingTop: t.space.lg, paddingBottom: t.space.sm, minHeight: 20 }}>
       {icon}
-      <Txt variant="caption" tone="textDim" fontWeight="semibold">{children.toUpperCase()}</Txt>
+      <Txt variant="caption" tone="textMuted" fontWeight="semibold">{children.toUpperCase()}</Txt>
       {count ? (
         <View layout={{ minWidth: 22, height: 22, paddingHorizontal: 7, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }} style={{ cornerRadius: 11 }}>
           <Glass />
@@ -259,17 +260,17 @@ export function PageLabel({ children, count, icon }: { children: string; count?:
 }
 
 /** A glass switch between a few choices (the Theme, the Space's tabs): the chosen one on its own glass. */
-export function GlassSegmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly { id: T; label: string; count?: number }[]; onChange: (v: T) => void }) {
+export function GlassSegmented<T extends string>({ label, value, options, onChange, tabs = false }: { label: string; value: T; options: readonly { id: T; label: string; count?: number }[]; onChange: (v: T) => void; /** It switches what the page shows: spoken as tabs. */ tabs?: boolean }) {
   return (
     <View layout={{ flexDirection: 'row', padding: 4, gap: 4, overflow: 'hidden' }} style={{ cornerRadius: (KEY + 8) / 2 }}>
       <Glass />
       {options.map((o) => {
         const on = value === o.id
         return (
-          <Tap key={o.id} onPress={() => onChange(o.id)} label={`${label}: ${o.label}${o.count !== undefined ? `, ${o.count}` : ''}`} selected={on} haptic="selection" layout={{ flex: 1, flexDirection: 'row', gap: 6, height: KEY, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }} style={{ cornerRadius: KEY / 2 }}>
+          <Tap key={o.id} onPress={() => onChange(o.id)} label={`${label}: ${o.label}${o.count !== undefined ? `, ${o.count}` : ''}`} role={tabs ? 'tab' : 'button'} selected={on} haptic="selection" layout={{ flex: 1, flexDirection: 'row', gap: 6, height: KEY, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }} style={{ cornerRadius: KEY / 2 }}>
             {on && <Glass />}
             <Txt variant="body" tone={on ? 'bright' : 'textSecondary'} fontWeight={on ? 'semibold' : 'regular'}>{o.label}</Txt>
-            {o.count !== undefined && o.count > 0 && <Txt variant="meta" tone="textDim">{String(o.count)}</Txt>}
+            {o.count !== undefined && o.count > 0 && <Txt variant="meta" tone="textMuted">{String(o.count)}</Txt>}
           </Tap>
         )
       })}
@@ -277,14 +278,80 @@ export function GlassSegmented<T extends string>({ label, value, options, onChan
   )
 }
 
-/** A capsule key on glass: Unpair, Add projects, Remove. `danger` in error ink. */
-export function GlassKey({ label, onPress, danger, busy, disabled, flex, small }: { label: string; onPress: () => void; danger?: boolean; busy?: boolean; disabled?: boolean; flex?: boolean; small?: boolean }) {
-  const t = useTheme()
-  const h = small ? 36 : KEY
+/** A sheet's key: the app's Button at sheet size (small: chat size). `plain` for the other choice of a pair, `danger` in error ink. */
+export function GlassKey({ label, onPress, danger, plain, busy, disabled, flex, small }: { label: string; onPress: () => void; danger?: boolean; plain?: boolean; busy?: boolean; disabled?: boolean; flex?: boolean; small?: boolean }) {
   return (
-    <Tap onPress={onPress} label={busy ? `${label}, working` : label} disabled={!!busy || !!disabled} haptic={danger ? 'warning' : 'light'} layout={{ height: h, paddingHorizontal: small ? t.space.md : t.space.lg, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', ...(flex ? { flex: 1 } : {}) }} style={{ cornerRadius: h / 2 }}>
+    <Button
+      label={label}
+      onPress={onPress}
+      kind={danger ? 'danger' : plain ? 'plain' : 'primary'}
+      size={small ? 'sm' : 'md'}
+      haptic={danger ? 'warning' : 'light'}
+      {...(busy ? { busy } : {})}
+      {...(disabled ? { disabled } : {})}
+      {...(flex ? { layout: { flex: 1 } } : {})}
+    />
+  )
+}
+
+/** The switch's track and knob. */
+const SWITCH_W = 50
+const SWITCH_H = 30
+const KNOB = 24
+
+/** An on/off switch in the app's inks: bright when on, a ringed wash when off. Drawn only; its row takes the tap. */
+function GlassSwitch({ on }: { on: boolean }) {
+  const t = useTheme()
+  const inset = (SWITCH_H - KNOB) / 2
+  return (
+    <View
+      layout={{ width: SWITCH_W, height: SWITCH_H, borderWidth: 1, justifyContent: 'center', paddingHorizontal: inset - 1, alignItems: on ? 'flex-end' : 'flex-start' }}
+      style={{ cornerRadius: SWITCH_H / 2, background: on ? t.c.bright : t.c.washStrong, borderColor: on ? t.c.bright : t.c.border }}
+    >
+      <View layout={{ width: KNOB, height: KNOB }} style={{ cornerRadius: KNOB / 2, background: on ? t.c.onBright : t.c.textMuted }} />
+    </View>
+  )
+}
+
+/** A setting that's on or off: its label and what it does, a switch at the right, the whole row the tap. The switch springs across. */
+export function GlassSwitchRow({ label, detail, on, onChange, disabled }: { label: string; detail?: string; on: boolean; onChange: (on: boolean) => void; disabled?: boolean }) {
+  const t = useTheme()
+  const spring = useSpringLayout()
+  return (
+    <View ref={spring.ref}>
+      <Tap
+        onPress={() => spring.run(() => onChange(!on))}
+        label={`${label}, ${on ? 'on' : 'off'}${detail ? `. ${detail}` : ''}`}
+        hint={on ? 'Turns it off' : 'Turns it on'}
+        selected={on}
+        haptic="selection"
+        {...(disabled ? { disabled } : {})}
+        layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, minHeight: ROW, paddingVertical: t.space.sm, paddingLeft: t.space.lg, paddingRight: (ROW - SWITCH_H) / 2, overflow: 'hidden' }}
+        style={{ cornerRadius: ROW / 2 }}
+      >
+        <Glass />
+        <View layout={{ flex: 1, gap: 2 }}>
+          <Txt variant="read" fontWeight="semibold" color={disabled ? t.c.textMuted : t.c.bright} numberOfLines={1}>{label}</Txt>
+          {detail ? <Txt variant="meta" tone="textMuted" numberOfLines={2}>{detail}</Txt> : null}
+        </View>
+        <GlassSwitch on={on} />
+      </Tap>
+    </View>
+  )
+}
+
+/** A fact in a settings list (the version): its icon and label as a GlassRow's, and its value at the right. */
+export function GlassValueRow({ icon, label, value }: { icon: IconName; label: string; value: string }) {
+  const t = useTheme()
+  return (
+    <AccessibleView isElement label={`${label}, ${value}`} layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, height: ROW, paddingLeft: (ROW - LIT) / 2, paddingRight: t.space.lg, overflow: 'hidden' }} style={{ cornerRadius: ROW / 2 }}>
       <Glass />
-      <Txt variant={small ? 'body' : 'read'} fontWeight="semibold" color={danger ? t.c.error : t.c.bright}>{busy ? `${label}…` : label}</Txt>
-    </Tap>
+      <View layout={{ width: LIT, height: LIT, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }} style={{ cornerRadius: LIT / 2 }}>
+        <Glass />
+        <Icon name={icon} size={18} tone="bright" />
+      </View>
+      <Txt variant="read" tone="bright" fontWeight="semibold" numberOfLines={1} layout={{ flex: 1 }}>{label}</Txt>
+      <Txt variant="body" tone="textMuted" numberOfLines={1}>{value}</Txt>
+    </AccessibleView>
   )
 }

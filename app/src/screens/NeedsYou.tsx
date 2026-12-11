@@ -9,10 +9,11 @@ import { DotFace } from '../ui/DotFace'
 import { Icon } from '../ui/Icon'
 import { Sheet } from '../ui/Page'
 import { Tap } from '../ui/Tap'
+import { TRAY_GAP, TRAY_MARK, TrayMark } from '../ui/TrayHead'
 import { Txt } from '../ui/Txt'
 import { useOpenRequest } from './open-request'
 
-/** One waiting request: who asks, where, and its question. It's answered in its thread's question card. */
+/** One waiting request, as the chat's Needs you strip draws it: the face in the mark column, the question, who asks and where. It's answered in its thread's question card. */
 function RequestRow({ request, channel, from, onOpen }: { request: PlayRequest; channel: PlayChannelState; from: string; onOpen: () => void }) {
   const t = useTheme()
   const critter = request.project ? coderCritter(request.project, channel.lead.critter.tint) : channel.lead.critter
@@ -24,16 +25,18 @@ function RequestRow({ request, channel, from, onOpen }: { request: PlayRequest; 
       onPress={onOpen}
       label={`${from}, ${where}: ${first}${more > 0 ? `, and ${more} more` : ''}`}
       hint="Opens it in its thread to answer"
-      layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, padding: t.space.md, minHeight: 68, overflow: 'hidden' }}
+      layout={{ flexDirection: 'row', alignItems: 'center', columnGap: TRAY_GAP, padding: t.space.md, minHeight: 68, overflow: 'hidden' }}
       style={{ cornerRadius: CARD }}
     >
       <Glass radius={CARD} />
-      <DotFace critter={critter} size={28} mood="needs" live seed={request.askId} />
+      <TrayMark>
+        <DotFace critter={critter} size={TRAY_MARK} mood="needs" live seed={request.askId} />
+      </TrayMark>
       <View layout={{ flex: 1, gap: 2 }}>
-        <Txt variant="read" tone="bright" fontWeight="semibold" numberOfLines={2}>{first}</Txt>
-        <Txt variant="meta" tone="textDim" numberOfLines={1}>{`${from}, ${where}${more > 0 ? `, ${more + 1} questions` : ''}`}</Txt>
+        <Txt variant="body" tone="text" fontWeight="medium" numberOfLines={2}>{first}</Txt>
+        <Txt variant="meta" tone="textMuted" numberOfLines={1}>{`${from}, ${where}${more > 0 ? `, ${more + 1} questions` : ''}`}</Txt>
       </View>
-      <Icon name="chevronRight" size={16} tone="textDim" />
+      <Icon name="chevronRight" size={16} tone="textMuted" />
     </Tap>
   )
 }

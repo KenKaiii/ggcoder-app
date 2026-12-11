@@ -143,13 +143,13 @@ function Table({ rows }: { rows: string[][] }) {
             <Txt variant="body" color={mark === 'yes' ? t.c.success : t.c.textMuted}>{raw.trim()}</Txt>
           </AccessibleView>
         ) : plain ? (
-          <Txt variant="body" color={r === 0 ? t.c.textDim : t.c.textSecondary} lineHeight={Math.round(t.type.body * 1.45)}>{runsText(runs)}</Txt>
+          <Txt variant="body" color={r === 0 ? t.c.textMuted : t.c.textSecondary} lineHeight={Math.round(t.type.body * 1.45)}>{runsText(runs)}</Txt>
         ) : (
           <RichTextView
-            runs={toTextRuns(r === 0 ? runs.map((run) => ({ ...run, color: t.c.textDim })) : runs)}
+            runs={toTextRuns(r === 0 ? runs.map((run) => ({ ...run, color: t.c.textMuted })) : runs)}
             fontSize={t.type.body}
             lineHeightMultiple={1.45}
-            color={r === 0 ? t.c.textDim : t.c.textSecondary}
+            color={r === 0 ? t.c.textMuted : t.c.textSecondary}
             linkColor={t.c.text}
             codeBackground={code}
             monoFont={t.mono}
@@ -242,7 +242,7 @@ const sameProseRun = (a: ProseRun, b: ProseRun) =>
 const Prose = memo(
   function Prose({ runs, ink = false }: { runs: ProseRun[]; ink?: boolean }) {
     const t = useTheme()
-    const dim = processColor(t.c.textDim)
+    const dim = processColor(t.c.textMuted)
     // Italics read a step quieter (desktop .markdown em).
     const quiet = processColor(t.c.textSecondary)
     const chips = useMentionChips(runs)

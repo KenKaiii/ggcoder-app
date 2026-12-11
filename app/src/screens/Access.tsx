@@ -33,7 +33,7 @@ export function AccessContent({ camera }: { camera: PermissionState }) {
           </View>
         </View>
       </AccessibleView>
-      <Txt variant="caption" tone="textDim" textAlign="center">That’s the only one. Photos and files you attach go through the system’s picker.</Txt>
+      <Txt variant="caption" tone="textMuted" textAlign="center">That’s the only one. Photos and files you attach go through the system’s picker.</Txt>
     </View>
   )
 }

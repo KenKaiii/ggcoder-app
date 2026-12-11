@@ -61,11 +61,11 @@ function ProjectRow({ channel, folder, open, onToggle, onError }: { channel: Pla
       <Tap onPress={onToggle} label={`${name}. ${first}`} hint={open ? 'Closes it' : 'Shows its description and keys'} expanded={open} layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingHorizontal: t.space.gutter, minHeight: 60 }}>
         <View layout={{ flex: 1, gap: 2 }}>
           <Txt variant="read" tone="bright" fontWeight="semibold" numberOfLines={1}>{name}</Txt>
-          <Txt variant="meta" tone={reading ? 'textSecondary' : 'textDim'} numberOfLines={1} style={{ opacity: open ? 0 : 1 }}>{first}</Txt>
+          <Txt variant="meta" tone={reading ? 'textSecondary' : 'textMuted'} numberOfLines={1} style={{ opacity: open ? 0 : 1 }}>{first}</Txt>
         </View>
         {reading && <Glyph status="run" size={12} />}
         <View style={{ rotate: open ? 180 : 0 }}>
-          <Icon name="chevronDown" size={16} tone="textDim" />
+          <Icon name="chevronDown" size={16} tone="textMuted" />
         </View>
       </Tap>
       <View layout={{ overflow: 'hidden', paddingHorizontal: t.space.gutter, ...(open ? {} : { height: 0 }) }} style={{ opacity: open ? 1 : 0 }} isUserInteractionEnabled={open}>
@@ -76,18 +76,18 @@ function ProjectRow({ channel, folder, open, onToggle, onError }: { channel: Pla
               <TextInput multiline defaultValue={about ?? ''} onTextChanged={(c) => setText(c.text)} layout={{ minHeight: 104, paddingHorizontal: t.space.xs }} />
             </View>
           ) : (
-            <Txt variant="body" tone={about && !reading ? 'textSecondary' : 'textDim'}>{reading ? 'Its description is being written.' : (about ?? 'No description yet.')}</Txt>
+            <Txt variant="body" tone={about && !reading ? 'textSecondary' : 'textMuted'}>{reading ? 'Its description is being written.' : (about ?? 'No description yet.')}</Txt>
           )}
           {editing ? (
             <View layout={{ flexDirection: 'row', gap: t.space.sm }}>
-              <GlassKey small label="Cancel" onPress={() => setEditing(false)} flex />
+              <GlassKey plain small label="Cancel" onPress={() => setEditing(false)} flex />
               <GlassKey small label="Save" onPress={() => void act('save', () => store.setAbout(channel.id, folder, text || about || ''))} busy={busy === 'save'} disabled={!(text || about || '').trim()} flex />
             </View>
           ) : confirm ? (
             <View layout={{ gap: t.space.sm }}>
               <Txt variant="meta" tone="textSecondary">{`Remove ${name} from #${channel.name}? Its coder's work stays on your computer.`}</Txt>
               <View layout={{ flexDirection: 'row', gap: t.space.sm }}>
-                <GlassKey small label="Keep" onPress={() => setConfirm(false)} flex />
+                <GlassKey plain small label="Keep" onPress={() => setConfirm(false)} flex />
                 <GlassKey small danger label="Remove" onPress={() => void act('remove', () => store.removeProject(channel.id, folder))} busy={busy === 'remove'} flex />
               </View>
             </View>
@@ -128,12 +128,12 @@ function ProjectsTab({ channel, justRead, adding, setAdding }: { channel: PlayCh
           <WatchToggles name="all projects" watch={allWatch(channel)} onChange={(w) => void store.updateChannel(channel.id, { watch: w }).catch((e: unknown) => setError(reason(e)))} />
         </View>
       )}
-      {channel.folders.length === 0 && <Txt variant="body" tone="textDim" layout={{ paddingHorizontal: t.space.gutter, paddingVertical: t.space.md }}>No projects yet. Each one you add gets a coder.</Txt>}
+      {channel.folders.length === 0 && <Txt variant="body" tone="textMuted" layout={{ paddingHorizontal: t.space.gutter, paddingVertical: t.space.md }}>No projects yet. Each one you add gets a coder.</Txt>}
       {channel.folders.map((f) => (
         <ProjectRow key={f} channel={channel} folder={f} open={open === f} onToggle={() => toggle(f)} onError={setError} />
       ))}
       {error && <Txt variant="meta" tone="error" layout={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.sm }}>{error}</Txt>}
-      {channel.folders.length > 0 && <Txt variant="meta" tone="textDim" layout={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.sm }}>{`${channel.lead.name} sends each job to the project whose description fits it.`}</Txt>}
+      {channel.folders.length > 0 && <Txt variant="meta" tone="textMuted" layout={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.sm }}>{`${channel.lead.name} sends each job to the project whose description fits it.`}</Txt>}
       <View layout={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.lg }}>
         <GlassKey label={adding ? 'Cancel adding' : room > 0 ? 'Add projects' : `Full: ${CHANNEL_PROJECTS_MAX} projects`} onPress={() => setAdding(adding ? null : [])} disabled={!adding && room <= 0} />
       </View>
@@ -154,9 +154,9 @@ function MemoryRow({ memory, now, busy, onDelete }: { memory: PlayMemory; now: D
     <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingLeft: t.space.gutter, paddingRight: t.space.xs, paddingVertical: t.space.sm }}>
       <View layout={{ flex: 1, gap: 2 }}>
         <Txt variant="body" tone="text">{memory.text}</Txt>
-        <Txt variant="meta" tone={check ? 'warning' : 'textDim'}>{memoryLine(memory, now)}</Txt>
+        <Txt variant="meta" tone={check ? 'warning' : 'textMuted'}>{memoryLine(memory, now)}</Txt>
       </View>
-      <IconButton icon="close" label={`Delete memory: ${memory.text}`} tone="textDim" onPress={onDelete} disabled={busy} />
+      <IconButton icon="close" label={`Delete memory: ${memory.text}`} tone="textMuted" onPress={onDelete} disabled={busy} />
     </View>
   )
 }
@@ -183,10 +183,10 @@ function MemoryTab({ channel }: { channel: PlayChannelState }) {
         <View layout={{ flex: 1 }}>
           <PageLabel>{title}</PageLabel>
         </View>
-        <Txt variant="meta" tone="textDim">{`${list.length}/${max}`}</Txt>
+        <Txt variant="meta" tone="textMuted">{`${list.length}/${max}`}</Txt>
       </View>
       {list.length === 0 ? (
-        <Txt variant="body" tone="textDim" layout={{ paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm }}>{empty}</Txt>
+        <Txt variant="body" tone="textMuted" layout={{ paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm }}>{empty}</Txt>
       ) : (
         list.map((m) => <MemoryRow key={m.id} memory={m} now={now} busy={deleting !== null} onDelete={() => forget(m.id)} />)
       )}
@@ -198,12 +198,12 @@ function MemoryTab({ channel }: { channel: PlayChannelState }) {
         {loaded.error ? (
           <>
             <Txt variant="meta" tone="error">{`Couldn't load the memory: ${loaded.error}`}</Txt>
-            <Txt variant="meta" tone="textDim">An older GG Coder on your computer can't share it yet.</Txt>
+            <Txt variant="meta" tone="textMuted">An older GG Coder on your computer can't share it yet.</Txt>
           </>
         ) : (
           <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
             <Glyph status="run" />
-            <Txt variant="meta" tone="textDim">Loading the memory…</Txt>
+            <Txt variant="meta" tone="textMuted">Loading the memory…</Txt>
           </View>
         )}
       </View>
@@ -212,7 +212,7 @@ function MemoryTab({ channel }: { channel: PlayChannelState }) {
   return (
     <View>
       {group(`#${channel.name}`, loaded.data.channel, loaded.data.channelMax, `${channel.lead.name} keeps your rules, decisions and lessons here as you work.`)}
-      {group('About you · all captains', loaded.data.shared, loaded.data.sharedMax, 'Tell a captain your name or time zone and every captain will know it.')}
+      {group('About you, for every captain', loaded.data.shared, loaded.data.sharedMax, 'Tell a captain your name or time zone and every captain will know it.')}
       {error && <Txt variant="meta" tone="error" layout={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.sm }}>{error}</Txt>}
     </View>
   )
@@ -226,7 +226,7 @@ function ApprovalsTab({ channel }: { channel: PlayChannelState }) {
   const [pressed, setPressed] = useState<{ from: readonly PlayRiskyKind[] | undefined; to: PlayRiskyKind[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
   // A desktop older than Approvals sends no list and would drop the change.
-  if (!channel.allowSteps) return <Txt variant="meta" tone="textDim" layout={{ paddingHorizontal: t.space.gutter, paddingVertical: t.space.md }}>Update GG Coder on your computer to set approvals here.</Txt>
+  if (!channel.allowSteps) return <Txt variant="meta" tone="textMuted" layout={{ paddingHorizontal: t.space.gutter, paddingVertical: t.space.md }}>Update GG Coder on your computer to set approvals here.</Txt>
   const allowed = pressed && pressed.from === channel.allowSteps ? pressed.to : channel.allowSteps
   const set = (kind: PlayRiskyKind, allow: boolean) => {
     setError(null)
@@ -241,7 +241,7 @@ function ApprovalsTab({ channel }: { channel: PlayChannelState }) {
           <Tap key={kind} onPress={() => set(kind, asks)} label={label} selected={asks} hint={asks ? `Coders ask before ${what}. Tap to allow them` : `Coders take ${what} without asking. Tap to be asked first`} haptic="selection" layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingHorizontal: t.space.gutter, minHeight: 56 }}>
             <View layout={{ flex: 1, gap: 2 }}>
               <Txt variant="read" tone="bright" fontWeight="semibold">{label}</Txt>
-              <Txt variant="meta" tone="textDim">{asks ? 'Asks you first' : 'Goes ahead without asking'}</Txt>
+              <Txt variant="meta" tone="textMuted">{asks ? 'Asks you first' : 'Goes ahead without asking'}</Txt>
             </View>
             {/* A switch on glass: lit, with its knob right, while it asks. */}
             <View layout={{ width: 52, height: 32, padding: 3, justifyContent: 'center', alignItems: asks ? 'flex-end' : 'flex-start', overflow: 'hidden' }} style={{ cornerRadius: 16, ...(asks ? { background: t.c.success } : {}) }}>
@@ -251,7 +251,7 @@ function ApprovalsTab({ channel }: { channel: PlayChannelState }) {
           </Tap>
         )
       })}
-      <Txt variant="meta" tone="textDim" layout={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.sm }}>{`On: coders ask you first in #${channel.name}.`}</Txt>
+      <Txt variant="meta" tone="textMuted" layout={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.sm }}>{`On: coders ask you first in #${channel.name}.`}</Txt>
       {error && <Txt variant="meta" tone="error" layout={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.sm }}>{`Couldn't save: ${error}`}</Txt>}
     </View>
   )
@@ -287,18 +287,18 @@ function ChannelHead({ channel, justRead, more }: { channel: PlayChannelState; j
         <DotFace critter={channel.lead.critter} size={44} mood={channel.reading.length > 0 ? 'working' : justRead ? 'done' : 'idle'} label={`${channel.lead.name}'s face`} />
         <View layout={{ flex: 1, gap: 2 }}>
           <Txt variant="title" tone="bright" numberOfLines={1}>{`#${channel.name}`}</Txt>
-          <Txt variant="meta" color={t.play.tint[channel.lead.critter.tint]} numberOfLines={1}>{`${channel.lead.name}, its captain · ${channel.folders.length === 0 ? 'no projects' : projectCount(channel.folders.length)}`}</Txt>
+          <Txt variant="meta" color={t.play.tint[channel.lead.critter.tint]} numberOfLines={1}>{`${channel.lead.name} captains ${channel.folders.length === 0 ? 'no projects yet' : projectCount(channel.folders.length)}`}</Txt>
         </View>
       </View>
       {more && (
         <View layout={{ gap: t.space.sm }}>
           <GlassField prefix="#" placeholder={channel.name} onChange={setName} />
-          <Txt variant="meta" tone={name !== null && !validChannelName(next) ? 'error' : 'textDim'} layout={{ paddingHorizontal: t.space.lg }}>{`Letters or digits joined by dashes, up to ${CHANNEL_NAME_MAX}.`}</Txt>
+          <Txt variant="meta" tone={name !== null && !validChannelName(next) ? 'error' : 'textMuted'} layout={{ paddingHorizontal: t.space.lg }}>{`Letters or digits joined by dashes, up to ${CHANNEL_NAME_MAX}.`}</Txt>
           {removing ? (
             <View layout={{ gap: t.space.sm }}>
               <Txt variant="meta" tone="textSecondary">{`Remove #${channel.name}? It and its captain leave the list; its conversations stay saved.`}</Txt>
               <View layout={{ flexDirection: 'row', gap: t.space.sm }}>
-                <GlassKey small label="Keep it" onPress={() => spring.run(() => setRemoving(false))} flex />
+                <GlassKey plain small label="Keep it" onPress={() => spring.run(() => setRemoving(false))} flex />
                 <GlassKey small danger label="Remove" busy={busy === 'remove'} onPress={() => void run('remove', () => store.removeChannel(channel.id)).then((ok) => ok && nav.goBack())} flex />
               </View>
             </View>
@@ -349,7 +349,7 @@ export function ChannelScreen() {
   if (!channel) {
     return (
       <Page title="SPACE">
-        <Txt variant="meta" tone="textDim" layout={{ paddingHorizontal: t.space.gutter }}>This channel is gone.</Txt>
+        <Txt variant="meta" tone="textMuted" layout={{ paddingHorizontal: t.space.gutter }}>This channel is gone.</Txt>
       </Page>
     )
   }

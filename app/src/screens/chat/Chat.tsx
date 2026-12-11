@@ -20,6 +20,7 @@ import { Tap } from '../../ui/Tap'
 import { Txt } from '../../ui/Txt'
 import { useWindowInsets } from '../../ui/window-insets'
 import { AskLine } from './Ask'
+import { askHoldKey, useAskHold } from './ask-hold'
 import { Composer, type ComposerHandle } from './Composer'
 import { PrCard, changesReply, shipReply } from './PrCard'
 import { linkLine } from '../link-line'
@@ -80,11 +81,12 @@ function ItemCell({ item, turn, extra }: { item: Item; turn: TurnEnd | undefined
     (url: string) => store.callIn<{ title: string; state: 'OPEN' | 'CLOSED' | 'MERGED' } | null>(sessionKey, 'GET', `/pr-status?url=${encodeURIComponent(url)}`).catch(() => null),
     [store, sessionKey],
   )
-  // An open question is asked in the message box: its row takes no room in the chat.
-  if (item.kind === 'ask' && !item.sent && !item.cancelled) return <View />
+  // An open question is asked in the message box: its row takes no room in the chat, nor while the card folds away there.
+  const hold = useAskHold(item.kind === 'ask' ? askHoldKey(sessionKey, item.id) : null)
+  if (item.kind === 'ask' && ((!item.sent && !item.cancelled) || hold.held)) return <View />
   return (
     <View layout={{ paddingHorizontal: t.space.gutter, paddingVertical: ROW_PAD }}>
-      <Arrive id={item.id} fresh={Date.now() - (landed.get(item.id) ?? 0) < JUST_NOW_MS}>
+      <Arrive id={item.id} fresh={Date.now() - Math.max(landed.get(item.id) ?? 0, hold.releasedAt) < JUST_NOW_MS}>
       {item.kind === 'tools' ? (
         <ToolsTurnEnd item={item} {...(turn?.at !== undefined ? { at: turn.at } : {})} />
       ) : (
@@ -172,8 +174,8 @@ function WorkingLine({ who, state, startedAt, sending, plan, face, leaving }: Li
           <Glyph status={state === 'interrupted' ? 'stop' : state === 'waiting' ? 'ask' : 'run'} size={12} />
         )}
         <View layout={{ flexShrink: 1 }}>{still ? word('text') : <Pulse active={!leaving} base={word('textMuted')} over={word('text')} />}</View>
-        {time && <Txt variant="meta" tone="textDim">{time}</Txt>}
-        {step && <Txt variant="meta" tone="textDim">{`· ${step}`}</Txt>}
+        {time && <Txt variant="meta" tone="textMuted">{time}</Txt>}
+        {step && <Txt variant="meta" tone="textMuted">{`· ${step}`}</Txt>}
       </AccessibleView>
     </Fade>
   )

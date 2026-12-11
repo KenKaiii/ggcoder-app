@@ -133,7 +133,7 @@ export function VideoCard({ video }: { video: VisualMedia }) {
           </View>
         )}
       </View>
-      <Txt variant="caption" tone="textDim" numberOfLines={1}>{caption}</Txt>
+      <Txt variant="caption" tone="textMuted" numberOfLines={1}>{caption}</Txt>
       {playback.kind === 'error' && <Txt variant="caption" tone="error">{`Couldn't play: ${playback.message}`}</Txt>}
     </View>
   )
@@ -185,7 +185,7 @@ export function ProofCard({ proof }: { proof: Proof }) {
                   <Glyph status={stepGlyph(s.status, proof.stage)} size={14} />
                 </View>
                 <View layout={{ flex: 1, gap: 2 }}>
-                  <Txt variant="body" tone={s.status === 'skipped' ? 'textDim' : 'text'}>{s.title}</Txt>
+                  <Txt variant="body" tone={s.status === 'skipped' ? 'textMuted' : 'text'}>{s.title}</Txt>
                   {s.detail ? <Txt variant="meta" tone="textMuted">{s.detail}</Txt> : null}
                 </View>
               </View>

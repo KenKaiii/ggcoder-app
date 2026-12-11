@@ -29,6 +29,7 @@ import {
   addAnswerMessage,
   addUserMessage,
   answerAsk,
+  reopenAsk,
   clearElicit,
   clearSending,
   closePlanReview,
@@ -462,7 +463,12 @@ export class AppStore {
     this.view(key, (v) => answerAsk(v, promptId, answers))
     const after = this.state.sessions[key]?.view.items.find((it) => it.kind === 'ask' && it.prompt.id === promptId)
     if (after?.kind !== 'ask' || !after.sent || (before?.kind === 'ask' && before.sent)) return
-    await this.callIn(key, 'POST', `/ask/${encodeURIComponent(promptId)}`, { action: 'answer', answers: after.answers })
+    try {
+      await this.callIn(key, 'POST', `/ask/${encodeURIComponent(promptId)}`, { action: 'answer', answers: after.answers })
+    } catch (err) {
+      this.view(key, (v) => reopenAsk(v, promptId, before?.kind === 'ask' ? before.answers : undefined))
+      throw err
+    }
   }
 
   async skipQuestion(key: string, promptId: string): Promise<void> {

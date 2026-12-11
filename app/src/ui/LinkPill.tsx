@@ -20,13 +20,25 @@ const SHOW_AFTER_MS = 700
 /** How long "Connected" stays before the pill leaves. */
 const CONNECTED_MS = 1600
 /** The critter takes the link dot's meaning: amber while it tries, green once it's back, grey while there's nothing to reach. */
-const TINT: Readonly<Record<LinkNote['kind'], PlayTintName>> = { connecting: 'butter', reconnecting: 'butter', connected: 'sage', offline: 'grey', 'computer-offline': 'grey' }
+export const LINK_TINT: Readonly<Record<LinkNote['kind'], PlayTintName>> = { connecting: 'butter', reconnecting: 'butter', connected: 'sage', offline: 'grey', 'computer-offline': 'grey' }
 
 /** What a pill says: a few words, and the critter that says them. */
 export interface PillNote {
   text: string
   tint: PlayTintName
   mood: CritterMood
+}
+
+/** The app's pill: its own critter and a few words on glass, 32pt tall. It sits where it's put; NotePill floats it. */
+export function StatusPill({ note }: { note: PillNote }) {
+  const t = useTheme()
+  return (
+    <AccessibleView isElement label={note.text} layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, height: LINK_PILL, paddingLeft: t.space.sm, paddingRight: t.space.md }}>
+      <Glass />
+      <DotFace critter={{ ...LEAD_CRITTER, tint: note.tint }} size={FACE} mood={note.mood} live seed="link" />
+      <Txt variant="meta" tone="text" fontWeight="medium" numberOfLines={1} layout={{ flexShrink: 1 }}>{note.text}</Txt>
+    </AccessibleView>
+  )
 }
 
 /**
@@ -38,11 +50,7 @@ export function NotePill({ note, leaving = false, layout }: { note: PillNote; le
   return (
     <View layout={{ position: 'absolute', left: 0, right: 0, alignItems: 'center', paddingHorizontal: t.space.gutter, ...layout }} isUserInteractionEnabled={false}>
       <Float leaving={leaving} layout={{ maxWidth: '100%' }}>
-        <AccessibleView isElement label={note.text} layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, height: LINK_PILL, paddingLeft: t.space.sm, paddingRight: t.space.md }}>
-          <Glass />
-          <DotFace critter={{ ...LEAD_CRITTER, tint: note.tint }} size={FACE} mood={note.mood} live seed="link" />
-          <Txt variant="meta" tone="text" fontWeight="medium" numberOfLines={1} layout={{ flexShrink: 1 }}>{note.text}</Txt>
-        </AccessibleView>
+        <StatusPill note={note} />
       </Float>
     </View>
   )
@@ -94,5 +102,5 @@ export function LinkPill({ layout }: { layout: NonNullable<ViewProps['layout']> 
   }, [link, linkedOnce, t.motion.mediumMs])
 
   if (!note) return null
-  return <NotePill note={{ text: note.text, tint: TINT[note.kind], mood: note.mood }} leaving={leaving} layout={layout} />
+  return <NotePill note={{ text: note.text, tint: LINK_TINT[note.kind], mood: note.mood }} leaving={leaving} layout={layout} />
 }

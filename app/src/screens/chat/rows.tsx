@@ -70,7 +70,7 @@ function PlayFromMark({ play, text, skin }: { play: PlayBubble; text: string; sk
   return (
     <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, minHeight: 32 }}>
       <AccessibleView isElement role="text" label={`${what} ${face.name}`} layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs, flexShrink: 1 }}>
-        <Txt variant="caption" tone="textDim">{what}</Txt>
+        <Txt variant="caption" tone="textMuted">{what}</Txt>
         <DotFace critter={face.critter} size={16} />
         <Txt variant="caption" tone="textSecondary" fontWeight="semibold" numberOfLines={1} layout={{ flexShrink: 1 }}>{face.name}</Txt>
       </AccessibleView>
@@ -117,16 +117,16 @@ function UserRow({ item, queueId, onCancelQueued }: { item: Extract<Item, { kind
       {images ? <ImageGrid images={images.map((src) => ({ src }))} align="flex-end" /> : null}
       {item.queued && (
         <View layout={{ flexDirection: 'row', alignItems: 'center', gap: 2, marginBottom: -t.space.sm, marginRight: -t.space.sm }}>
-          <Txt variant="meta" tone="textDim">queued</Txt>
+          <Txt variant="meta" tone="textMuted">queued</Txt>
           {queueId !== undefined && onCancelQueued && (
             <Tap onPress={() => onCancelQueued(queueId)} label="Cancel queued message" layout={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
-              <Icon name="close" size={14} tone="textDim" />
+              <Icon name="close" size={14} tone="textMuted" />
             </Tap>
           )}
         </View>
       )}
       {late && (
-        <Txt variant="meta" tone="textDim" numberOfLines={1} textAlign="end" layout={{ paddingHorizontal: t.space.md + 2, marginBottom: 2 }}>{late.length === 1 ? `Answer to “${late[0]!.question}”` : `Answers to ${late.length} questions`}</Txt>
+        <Txt variant="meta" tone="textMuted" numberOfLines={1} textAlign="end" layout={{ paddingHorizontal: t.space.md + 2, marginBottom: 2 }}>{late.length === 1 ? `Answer to “${late[0]!.question}”` : `Answers to ${late.length} questions`}</Txt>
       )}
       {(label || text.trim() !== '') && (
         <View
@@ -144,7 +144,7 @@ function UserRow({ item, queueId, onCancelQueued }: { item: Extract<Item, { kind
         <View layout={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.xs, justifyContent: 'flex-end' }}>
           {item.attachments.map((a, i) => (
             <AccessibleView key={i} isElement label={`Attached ${a.name}`} layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs, height: 26, paddingHorizontal: t.space.sm, borderWidth: 1 }} style={{ cornerRadius: t.radius.pill, borderColor: t.c.border }}>
-              <Icon name={a.kind === 'video' ? 'play' : 'file'} size={14} tone="textDim" />
+              <Icon name={a.kind === 'video' ? 'play' : 'file'} size={14} tone="textMuted" />
               <Txt variant="meta" tone="text" numberOfLines={1}>{a.name}</Txt>
             </AccessibleView>
           ))}
@@ -231,7 +231,7 @@ function ShellRow({ item }: { item: Extract<Item, { kind: 'shell' }> }) {
     <AccessibleView label={`Command: ${item.command}`} layout={{ borderWidth: 1, overflow: 'hidden' }} style={{ background: t.c.washSoft, cornerRadius: t.radius.control, borderColor: t.c.hairline }}>
       <View layout={{ paddingHorizontal: t.space.md, paddingVertical: t.space.sm }}>
         <RichTextView
-          runs={monoRuns([{ text: '$ ', color: t.c.textDim }, { text: item.command, color: t.c.text }])}
+          runs={monoRuns([{ text: '$ ', color: t.c.textMuted }, { text: item.command, color: t.c.text }])}
           fontSize={t.type.body}
           lineHeightMultiple={1.35}
           monoFont={t.mono}
@@ -354,7 +354,7 @@ export const ItemRow = memo(function ItemRow({ item, turn, extra, slots }: { ite
         </View>
       )
     case 'info':
-      return <Txt variant="meta" tone="textDim">{item.text}</Txt>
+      return <Txt variant="meta" tone="textMuted">{item.text}</Txt>
     case 'tools':
       return <ToolsTurnEnd item={item} {...(turn?.at !== undefined ? { at: turn.at } : {})} />
     case 'error':
@@ -476,9 +476,9 @@ export function TimeMarker({ label }: { label: TimeLabel }) {
         {art && (
           <RichTextView
             runs={monoRuns([
-              { text: art.left, color: t.c.textDim },
+              { text: art.left, color: t.c.textMuted },
               { text: art.text, color: t.c.textMuted },
-              { text: art.right, color: t.c.textDim },
+              { text: art.right, color: t.c.textMuted },
             ])}
             fontSize={size}
             lineHeightMultiple={1.45}

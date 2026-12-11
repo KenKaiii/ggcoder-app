@@ -1,15 +1,21 @@
-// The launch moment: GG condensing out of coral dust, then dissolving away
-// (desktop BootSplash.tsx).
-import { bannerTimeline, dissolve, dissolveIntro } from './vendor/ascii-rest/dissolve'
+// The launch moment (desktop BootSplash.tsx): the icon's bead face condenses
+// from coral dust, holds a beat, then dissolves, the app showing through its
+// last grains.
+import { FACE_COLS, FACE_ROWS, faceIn, faceOut } from './boot-face'
 import type { Frame } from './vendor/ascii-rest/types'
 
-export const SPLASH_WORD = 'GG'
-export const SPLASH_COLS = 30
-export const SPLASH_ROWS = 9
-/** Seconds GG takes to condense. */
-export const SPLASH_IN_S = 0.8
+export const SPLASH_COLS = FACE_COLS
+export const SPLASH_ROWS = FACE_ROWS
+/** Seconds the face takes to condense: it always forms in full. */
+export const SPLASH_IN_S = 1.2
+/** Seconds a just-formed face holds before it dissolves. */
+export const SPLASH_HOLD_S = 0.3
 /** Seconds it takes to dissolve. */
-export const SPLASH_OUT_S = 0.6
+export const SPLASH_OUT_S = 0.9
+/** How far through the dissolve the backdrop starts fading, so both end together. */
+export const SPLASH_REVEAL_AT = 0.6
+/** The backdrop fading off the app, in seconds. */
+export const SPLASH_FADE_S = 0.36
 
 export interface Clip {
   frame: Frame
@@ -18,12 +24,11 @@ export interface Clip {
 }
 
 export function splashFrames(): { in: Clip; settled: string; out: Clip } {
-  const intro = dissolveIntro({ words: [SPLASH_WORD], cols: SPLASH_COLS, rows: SPLASH_ROWS })
-  const out = {
-    frame: dissolve({ words: [SPLASH_WORD, ' '], cols: SPLASH_COLS, rows: SPLASH_ROWS }),
-    ...bannerTimeline(SPLASH_WORD, ' '),
+  return {
+    in: { frame: faceIn, start: 0, end: 1 },
+    settled: faceIn(1),
+    out: { frame: faceOut, start: 0, end: 1 },
   }
-  return { in: intro, settled: intro.frame(intro.end), out }
 }
 
 /** The clip's frame `elapsed` seconds into a play lasting `seconds`. */
@@ -31,4 +36,29 @@ export function clipAt(clip: Clip, elapsed: number, seconds: number): { text: st
   const k = Math.min(1, Math.max(0, elapsed) / seconds)
   const t = k >= 1 ? clip.end : clip.start + k * (clip.end - clip.start)
   return { text: clip.frame(t), done: t >= clip.end }
+}
+
+export interface SplashMoment {
+  text: string
+  /** Formed and waiting for the app. */
+  held: boolean
+  /** Far enough through the dissolve to fade the backdrop. */
+  reveal: boolean
+  done: boolean
+}
+
+/**
+ * Pure: the splash `clock` seconds in, the app ready since `readyAt` (null: not yet).
+ * The face forms in full, and a face that has just formed holds a beat before it goes.
+ */
+export function splashAt(f: ReturnType<typeof splashFrames>, clock: number, readyAt: number | null): SplashMoment {
+  const outAt = readyAt === null ? null : Math.max(SPLASH_IN_S + SPLASH_HOLD_S, readyAt)
+  if (outAt === null || clock < outAt) {
+    const text = clock < SPLASH_IN_S ? clipAt(f.in, clock, SPLASH_IN_S).text : f.settled
+    return { text, held: clock >= SPLASH_IN_S, reveal: false, done: false }
+  }
+  const into = clock - outAt
+  const { text, done } = clipAt(f.out, into, SPLASH_OUT_S)
+  const gone = done || !text.trim()
+  return { text, held: false, reveal: gone || into >= SPLASH_OUT_S * SPLASH_REVEAL_AT, done: gone }
 }

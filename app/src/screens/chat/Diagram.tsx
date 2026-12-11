@@ -38,7 +38,7 @@ export function Diagram({ diagram: d, background }: { diagram: DiagramData; back
       [KIND.arrow]: mix(t.c.text, background, 0.34),
       [KIND.box]: mix(t.c.text, background, 0.42),
       [KIND.text]: t.c.textSecondary,
-      [KIND.label]: t.c.textDim,
+      [KIND.label]: t.c.textMuted,
     }
     const rows = diagramRuns(d)
     return monoRuns(

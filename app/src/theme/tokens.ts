@@ -26,8 +26,8 @@ export interface Palette {
   codeBg: string
   text: string
   textSecondary: string
+  /** Quiet ink: details, hints, chevrons. One grey, so nothing reads as a half-step apart. */
   textMuted: string
-  textDim: string
   /** The brightest ink: work going on now, and the primary fill. */
   bright: string
   onBright: string
@@ -58,7 +58,6 @@ export const palettes: Readonly<Record<ThemeName, Palette>> = {
     text: '#dfe5eb',
     textSecondary: '#bcc3cc',
     textMuted: '#9da5af',
-    textDim: '#8e96a1',
     bright: '#fbfcfd',
     onBright: '#14161a',
     heat: '#ff7a59',
@@ -83,8 +82,6 @@ export const palettes: Readonly<Record<ThemeName, Palette>> = {
     text: '#14171b',
     textSecondary: '#333a42',
     textMuted: '#4f5761',
-    // A step darker than the desktop's #59616b, which measures 4.42:1 on a selected row.
-    textDim: '#565e68',
     bright: '#07090b',
     onBright: '#f6f7f9',
     heat: '#b23a1c',

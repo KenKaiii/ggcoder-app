@@ -25,4 +25,28 @@ final class SceneDelegate: NitroUISceneDelegate {
   @objc func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
     for context in URLContexts { deliver(context.url) }
   }
+
+  private var keyboardWarmed = false
+
+  override func sceneDidBecomeActive(_ scene: UIScene) {
+    super.sceneDidBecomeActive(scene)
+    warmKeyboard()
+  }
+
+  // Load the text system once so the chat's first keyboard opens quickly; the empty input view means no keyboard shows now.
+  private func warmKeyboard() {
+    guard !keyboardWarmed, let window else { return }
+    keyboardWarmed = true
+    let field = UITextField(frame: .zero)
+    field.alpha = 0
+    field.inputView = UIView(frame: .zero)
+    field.inputAssistantItem.leadingBarButtonGroups = []
+    field.inputAssistantItem.trailingBarButtonGroups = []
+    window.addSubview(field)
+    field.becomeFirstResponder()
+    DispatchQueue.main.async {
+      field.resignFirstResponder()
+      field.removeFromSuperview()
+    }
+  }
 }

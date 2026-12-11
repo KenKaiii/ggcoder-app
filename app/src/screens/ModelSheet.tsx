@@ -69,7 +69,7 @@ export function ModelSheet() {
           <ProviderMark provider={current?.provider ?? state?.provider ?? ''} endpoint={current?.endpoint} size={18} />
           <Txt variant="title" tone="bright" layout={{ flexShrink: 1 }}>{models ? modelShortName(models, state?.model) : modelLabel(state?.model)}</Txt>
         </View>
-        {running && <Txt variant="meta" tone="textDim">You can change the model and effort once this run finishes.</Txt>}
+        {running && <Txt variant="meta" tone="textMuted">You can change the model and effort once this run finishes.</Txt>}
         {error && <Txt variant="meta" tone="error">{error}</Txt>}
       </View>
       {confirmPaid && (
@@ -77,7 +77,7 @@ export function ModelSheet() {
           <Glass radius={22} />
           <Txt variant="read" tone="text">{`${confirmPaid.name} spends real money: ${confirmPaid.billing?.detail ?? ''}`}</Txt>
           <View layout={{ flexDirection: 'row', gap: t.space.sm }}>
-            <GlassKey small label="Keep current" onPress={() => setConfirmPaid(null)} flex />
+            <GlassKey plain small label="Keep current" onPress={() => setConfirmPaid(null)} flex />
             <GlassKey small label="Switch anyway" onPress={() => void pick(confirmPaid, true)} busy={busy === confirmPaid.id} flex />
           </View>
         </View>
@@ -92,10 +92,10 @@ export function ModelSheet() {
           </View>
         </>
       )}
-      {models === null && !error && <Txt variant="meta" tone="textDim" layout={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.lg }}>Loading models…</Txt>}
+      {models === null && !error && <Txt variant="meta" tone="textMuted" layout={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.lg }}>Loading models…</Txt>}
       {groups.map((g) => (
         <View key={g.key}>
-          <PageLabel icon={<ProviderMark provider={g.provider} endpoint={g.models[0]?.endpoint} size={14} tone="plain" ink={t.c.textDim} />}>{g.label}</PageLabel>
+          <PageLabel icon={<ProviderMark provider={g.provider} endpoint={g.models[0]?.endpoint} size={14} tone="plain" ink={t.c.textMuted} />}>{g.label}</PageLabel>
           <View layout={{ paddingHorizontal: t.space.gutter, gap: 4 }}>
             {g.models.map((m) => {
               const on = m.id === state?.model
@@ -115,10 +115,10 @@ export function ModelSheet() {
                   {on && <Glass radius={MODEL_ROW / 2} />}
                   <ProviderMark provider={m.provider} endpoint={m.endpoint} size={16} />
                   <View layout={{ flex: 1 }}>
-                    <Txt variant="read" tone={on ? 'bright' : blocked ? 'textDim' : 'text'} fontWeight={on ? 'semibold' : 'regular'}>{shortModelName(m.name)}</Txt>
-                    {note ? <Txt variant="caption" tone="textDim">{note}</Txt> : null}
+                    <Txt variant="read" tone={on ? 'bright' : blocked ? 'textMuted' : 'text'} fontWeight={on ? 'semibold' : 'regular'}>{shortModelName(m.name)}</Txt>
+                    {note ? <Txt variant="caption" tone="textMuted">{note}</Txt> : null}
                   </View>
-                  {busy === m.id ? <Txt variant="meta" tone="textDim">Switching…</Txt> : on ? <Icon name="check" size={16} tone="bright" /> : null}
+                  {busy === m.id ? <Txt variant="meta" tone="textMuted">Switching…</Txt> : on ? <Icon name="check" size={16} tone="bright" /> : null}
                 </Tap>
               )
             })}

@@ -52,7 +52,7 @@ export function MoreSheet() {
           <View layout={{ gap: t.space.sm, paddingVertical: t.space.xs }}>
             <Txt variant="read" tone="textSecondary">Start fresh? This conversation stays saved on your computer.</Txt>
             <View layout={{ flexDirection: 'row', gap: t.space.sm }}>
-              <GlassKey label="Keep this one" onPress={() => setConfirming(false)} flex />
+              <GlassKey plain label="Keep this one" onPress={() => setConfirming(false)} flex />
               <GlassKey label="New session" onPress={() => void fresh()} busy={busy} flex />
             </View>
           </View>

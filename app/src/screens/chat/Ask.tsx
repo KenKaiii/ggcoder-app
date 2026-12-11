@@ -8,6 +8,7 @@ import { useTheme } from '../../theme'
 import { over } from '../../theme/tokens'
 import { Icon } from '../../ui/Icon'
 import { Tap } from '../../ui/Tap'
+import { TRAY_PAD, TRAY_TEXT, TrayDetail, TrayHead } from '../../ui/TrayHead'
 import { Txt } from '../../ui/Txt'
 
 /** No colour: keeps a ring's width so picking a row doesn't shift it. */
@@ -23,6 +24,12 @@ function Badge({ text, heat }: { text: string; heat?: boolean }) {
   )
 }
 
+// An option's number key centres in the cards' mark column and its label starts on their text column
+// (TrayHead): rows start at the card's padding, inside a 1pt ring.
+const OPTION_KEY = 22
+const OPTION_LEFT = 4
+const OPTION_GAP = TRAY_TEXT - TRAY_PAD - 1 - OPTION_LEFT - OPTION_KEY
+
 /** One answer (desktop .ask-panel-option): a ringed number key, the label and hint, Recommended, and a check once picked. */
 function OptionRow({ index, option, on, multi, onPress }: { index: number; option: AskOption; on: boolean; multi: boolean; onPress: () => void }) {
   const t = useTheme()
@@ -32,11 +39,11 @@ function OptionRow({ index, option, on, multi, onPress }: { index: number; optio
       selected={on}
       {...(multi ? { hint: on ? 'Tap to unselect' : 'Tap to select; you can pick more than one' } : {})}
       label={`${option.label}${option.recommended ? ', recommended' : ''}${option.hint ? `. ${option.hint}` : ''}`}
-      layout={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingHorizontal: 10, paddingVertical: 11, borderWidth: 1 }}
+      layout={{ flexDirection: 'row', alignItems: 'flex-start', gap: OPTION_GAP, paddingLeft: OPTION_LEFT, paddingRight: 10, paddingVertical: 11, borderWidth: 1 }}
       style={{ cornerRadius: t.radius.key, borderColor: on ? t.c.textMuted : CLEAR, ...(on ? { background: t.c.wash } : {}) }}
     >
-      <View layout={{ width: 22, height: 22, marginTop: 2, alignItems: 'center', justifyContent: 'center', borderWidth: 1 }} style={{ cornerRadius: t.radius.inline, borderColor: on ? t.c.textMuted : t.c.border }}>
-        <Text font={t.mono} fontSize={11} lineHeight={14} color={on ? t.c.text : t.c.textDim}>{index < 9 ? String(index + 1) : ''}</Text>
+      <View layout={{ width: OPTION_KEY, height: OPTION_KEY, marginTop: 2, alignItems: 'center', justifyContent: 'center', borderWidth: 1 }} style={{ cornerRadius: t.radius.inline, borderColor: on ? t.c.textMuted : t.c.border }}>
+        <Text font={t.mono} fontSize={11} lineHeight={14} color={on ? t.c.text : t.c.textMuted}>{index < 9 ? String(index + 1) : ''}</Text>
       </View>
       <View layout={{ flex: 1, gap: 2, paddingTop: 1 }}>
         <Txt variant="body" tone="text" lineHeight={20}>{option.label}</Txt>
@@ -115,13 +122,15 @@ export function AskPanel({ prompt, page, picks, deferred, kenLeft, maxHeight, mi
       <View layout={fill} style={{ opacity: minimised ? 0 : 1 }}>
         <ScrollView layout={{ flex: 1 }}>
           <ScrollViewContent>
-            <View layout={{ paddingTop: HEAD, paddingBottom: FOOT, paddingHorizontal: t.space.sm }}>
+            <View layout={{ paddingTop: HEAD, paddingBottom: FOOT, paddingRight: t.space.sm }}>
               <View ref={body} layout={{ paddingBottom: t.space.md, gap: t.space.xs }}>
-                {deferred ? note('The agent went on with its best guess. Your answer still reaches it.') : null}
-                {kenLeft !== undefined ? note(kenLeft ? `Ken left this one for you: ${kenLeft}` : 'Ken left this one for you.') : null}
-                <Txt variant="read" tone="text" fontWeight="medium" lineHeight={21}>{q.question}</Txt>
-                {q.detail ? <Txt variant="body" tone="textMuted">{q.detail}</Txt> : null}
-                {q.kind === 'multi' ? <Txt variant="body" tone="textMuted">Select one or more options.</Txt> : null}
+                <View layout={{ paddingLeft: TRAY_TEXT - TRAY_PAD, gap: t.space.xs }}>
+                  {deferred ? note('The agent went on with its best guess. Your answer still reaches it.') : null}
+                  {kenLeft !== undefined ? note(kenLeft ? `Ken left this one for you: ${kenLeft}` : 'Ken left this one for you.') : null}
+                  <Txt variant="read" tone="text" fontWeight="medium" lineHeight={21}>{q.question}</Txt>
+                  {q.detail ? <Txt variant="body" tone="textMuted">{q.detail}</Txt> : null}
+                  {q.kind === 'multi' ? <Txt variant="body" tone="textMuted">Select one or more options.</Txt> : null}
+                </View>
                 <View layout={{ marginTop: t.space.sm }}>
                   <OptionList q={q} picks={picks} onPick={onPick} />
                 </View>
@@ -132,31 +141,31 @@ export function AskPanel({ prompt, page, picks, deferred, kenLeft, maxHeight, mi
       </View>
       <View layout={{ position: 'absolute', top: 0, left: 0, right: 0, height: HEAD }}>
         <FrostView edge="top" tint={t.c.field} layout={{ position: 'absolute', top: 0, left: 0, right: 0, height: HEAD + FROST_REACH }} />
-        <View layout={{ flexDirection: 'row', alignItems: 'center', height: HEAD, paddingLeft: t.space.sm }}>
-          <Tap
-            onPress={() => onMinimise(!minimised)}
-            label={minimised ? `Question${total > 1 ? ` ${page + 1} of ${total}` : ''}: ${q.question}` : 'Minimise the question'}
-            hint={minimised ? 'Shows the question and its answers' : 'Keeps it as one line above the message box'}
-            expanded={!minimised}
-            layout={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: t.space.sm, height: HEAD, paddingRight: onClose ? 0 : t.space.sm }}
-          >
-            <Txt variant="caption" tone="textMuted" fontWeight="semibold">QUESTION</Txt>
-            {total > 1 && <Badge text={`${page + 1}/${total}`} />}
-            <View layout={{ flex: 1 }} style={{ opacity: minimised ? 1 : 0 }}>
-              <Txt variant="body" tone="text" numberOfLines={1}>{q.question}</Txt>
-            </View>
-            <View style={{ rotate: minimised ? 180 : 0 }}>
-              <Icon name="chevronDown" size={16} tone="textMuted" />
-            </View>
-          </Tap>
-          {onClose && (
-            <View layout={{ width: minimised ? 0 : 44, overflow: 'hidden' }} style={{ opacity: minimised ? 0 : 1 }}>
-              <Tap onPress={onClose} disabled={minimised} label="Close without answering" hint="The agent carries on without an answer" layout={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
-                <Icon name="close" size={14} tone="textDim" />
-              </Tap>
-            </View>
-          )}
-        </View>
+        <TrayHead
+          inset={TRAY_PAD}
+          label="Question"
+          detail={
+            <>
+              {total > 1 ? <TrayDetail>{`${page + 1} of ${total}`}</TrayDetail> : null}
+              <View layout={{ flex: 1 }} style={{ opacity: minimised ? 1 : 0 }}>
+                <TrayDetail>{q.question}</TrayDetail>
+              </View>
+            </>
+          }
+          open={!minimised}
+          onToggle={() => onMinimise(!minimised)}
+          a11yLabel={minimised ? `Question${total > 1 ? ` ${page + 1} of ${total}` : ''}: ${q.question}` : 'Minimise the question'}
+          hint={minimised ? 'Shows the question and its answers' : 'Keeps it as one line above the message box'}
+          end={
+            onClose ? (
+              <View layout={{ width: minimised ? 0 : 44, overflow: 'hidden' }} style={{ opacity: minimised ? 0 : 1 }}>
+                <Tap onPress={onClose} disabled={minimised} label="Close without answering" hint="The agent carries on without an answer" layout={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+                  <Icon name="close" size={14} tone="textMuted" />
+                </Tap>
+              </View>
+            ) : undefined
+          }
+        />
       </View>
       <View
         layout={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: FOOT, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: t.space.sm, paddingHorizontal: t.space.xs }}

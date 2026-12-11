@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test'
 import { createAsciiHeat, heatRuns, solidShades, stepAsciiHeat, stillWarm, wordCooling } from './heat'
 import { asciiTitle } from './title'
 import { contrast, palettes } from '../theme/tokens'
-import { clipAt, splashFrames, SPLASH_COLS, SPLASH_IN_S, SPLASH_OUT_S, SPLASH_ROWS } from './splash'
+import { clipAt, splashAt, splashFrames, SPLASH_COLS, SPLASH_HOLD_S, SPLASH_IN_S, SPLASH_OUT_S, SPLASH_REVEAL_AT, SPLASH_ROWS } from './splash'
+import { BEADS } from './boot-face'
 
 describe('ASCII heat', () => {
   test('a cell that gets denser goes hot, then warm, then plain', () => {
@@ -42,29 +43,54 @@ describe('ASCII heat', () => {
 describe('splash', () => {
   const f = splashFrames()
   const lines = (s: string) => s.split('\n')
+  const ink = (s: string) => s.replace(/\s/g, '').length
 
   test('every frame keeps the grid size', () => {
-    for (const text of [f.in.frame(f.in.start), f.settled, f.out.frame(f.out.end)]) {
+    for (const text of [f.in.frame(0), f.in.frame(0.4), f.settled, f.out.frame(0.5), f.out.frame(f.out.end)]) {
       expect(lines(text).length).toBe(SPLASH_ROWS)
       for (const l of lines(text)) expect([...l].length).toBe(SPLASH_COLS)
     }
   })
 
-  const ink = (s: string) => s.replace(/\s/g, '').length
-  test('GG condenses out of dust and dissolves back to nothing', () => {
-    expect(ink(f.in.frame(f.in.start))).toBeLessThan(ink(f.settled))
-    expect(f.settled.replace(/[\s]/g, '').length).toBeGreaterThan(20)
+  test('the face condenses from dust into full beads and dissolves back to nothing', () => {
+    expect(ink(f.in.frame(0))).toBeLessThan(BEADS.length / 2)
+    expect([...f.settled].filter((ch) => ch === '●').length).toBe(BEADS.length)
+    expect(ink(f.settled)).toBe(BEADS.length)
     expect(clipAt(f.in, SPLASH_IN_S, SPLASH_IN_S)).toEqual({ text: f.settled, done: true })
-    const end = clipAt(f.out, SPLASH_OUT_S, SPLASH_OUT_S)
-    expect(end.done).toBe(true)
-    expect(end.text.trim()).toBe('')
+    expect(f.out.frame(f.out.end).trim()).toBe('')
   })
 
-  test('the settled frame is symmetric enough to read as two letters', () => {
-    const solid = lines(f.settled).map((l) => [...l].map((ch): number => (ch === ' ' ? 0 : 1)))
-    const left = solid.flatMap((r) => r.slice(0, SPLASH_COLS / 2)).reduce((a, b) => a + b, 0)
-    const right = solid.flatMap((r) => r.slice(SPLASH_COLS / 2)).reduce((a, b) => a + b, 0)
-    expect(Math.abs(left - right) / Math.max(left, right)).toBeLessThan(0.25)
+  test('the face reads as the icon: a solid block with two eyes', () => {
+    const rows = lines(f.settled).map((r) => r.trim())
+    expect(rows[1]).toBe('● ● ● ● ● ● ● ● ● ●')
+    expect(rows[2]).toBe('● ●     ● ●     ● ●')
+    expect(rows[3]).toBe(rows[2])
+    expect(rows[6]).toBe(rows[1])
+  })
+
+  test('the face forms in full and holds a beat even when the app is ready at once', () => {
+    expect(splashAt(f, 0.5, 0)).toMatchObject({ held: false, reveal: false, done: false })
+    expect(splashAt(f, SPLASH_IN_S + 0.1, 0)).toMatchObject({ text: f.settled, held: true, done: false })
+    const out = SPLASH_IN_S + SPLASH_HOLD_S
+    expect(splashAt(f, out + 0.05, 0).held).toBe(false)
+    expect(splashAt(f, out + SPLASH_OUT_S * SPLASH_REVEAL_AT - 0.01, 0).reveal).toBe(false)
+    expect(splashAt(f, out + SPLASH_OUT_S * SPLASH_REVEAL_AT, 0).reveal).toBe(true)
+    expect(splashAt(f, out + SPLASH_OUT_S, 0)).toMatchObject({ reveal: true, done: true })
+  })
+
+  test('a formed face waits for the app, then dissolves from when it is ready', () => {
+    expect(splashAt(f, 5, null)).toEqual({ text: f.settled, held: true, reveal: false, done: false })
+    expect(splashAt(f, 5, 5).done).toBe(false)
+    expect(splashAt(f, 5 + SPLASH_OUT_S, 5).done).toBe(true)
+  })
+
+  test('beads count as denser shades, so a forming bead heats', () => {
+    const s = createAsciiHeat()
+    stepAsciiHeat('·', s, 0)
+    expect([...stepAsciiHeat('•', s, 0.016)]).toEqual([2])
+    expect([...stepAsciiHeat('●', s, 0.016)]).toEqual([2])
+    expect([...stepAsciiHeat('•', s, 0.016)]).toEqual([2])
+    expect([...stepAsciiHeat('•', s, 1)]).toEqual([0])
   })
 })
 

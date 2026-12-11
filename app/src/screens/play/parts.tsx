@@ -35,8 +35,8 @@ function SwitchKey({ label, speak, hint, state, disabled, onPress }: { label: st
       style={{ cornerRadius: 18, borderColor: t.c.hairline }}
     >
       {on && <Glass />}
-      <View layout={{ width: 8, height: 8, borderWidth: on ? 0 : 1 }} style={{ cornerRadius: 4, borderColor: t.c.textDim, ...(on ? { background: t.c.success } : state === 'mixed' ? { background: t.c.textDim } : {}) }} />
-      <Txt variant="meta" tone={on ? 'bright' : 'textDim'} fontWeight="medium">{label}</Txt>
+      <View layout={{ width: 8, height: 8, borderWidth: on ? 0 : 1 }} style={{ cornerRadius: 4, borderColor: t.c.textMuted, ...(on ? { background: t.c.success } : state === 'mixed' ? { background: t.c.textMuted } : {}) }} />
+      <Txt variant="meta" tone={on ? 'bright' : 'textMuted'} fontWeight="medium">{label}</Txt>
     </Tap>
   )
 }
@@ -93,10 +93,10 @@ export function ProjectPicker({ taken, picked, max, onToggle }: { taken: readonl
       {loaded.loading && loaded.data === null && (
         <View layout={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center', paddingHorizontal: t.space.gutter, minHeight: 48 }}>
           <Glyph status="run" />
-          <Txt variant="meta" tone="textDim">Listing the projects on your computer…</Txt>
+          <Txt variant="meta" tone="textMuted">Listing the projects on your computer…</Txt>
         </View>
       )}
-      {loaded.data !== null && shown.length === 0 && <Txt variant="meta" tone="textDim" layout={{ paddingHorizontal: t.space.gutter, minHeight: 48, paddingTop: t.space.md }}>{q ? 'No projects match.' : 'No more projects to add.'}</Txt>}
+      {loaded.data !== null && shown.length === 0 && <Txt variant="meta" tone="textMuted" layout={{ paddingHorizontal: t.space.gutter, minHeight: 48, paddingTop: t.space.md }}>{q ? 'No projects match.' : 'No more projects to add.'}</Txt>}
       <View>
         {shown.slice(0, 60).map((p) => {
           const on = picked.includes(p.path)
@@ -111,7 +111,7 @@ export function ProjectPicker({ taken, picked, max, onToggle }: { taken: readonl
               haptic="selection"
               layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingHorizontal: t.space.gutter, minHeight: 52 }}
             >
-              <Txt variant="read" tone={on ? 'bright' : !on && full ? 'textDim' : 'text'} fontWeight={on ? 'semibold' : 'regular'} numberOfLines={1} layout={{ flex: 1 }}>{name}</Txt>
+              <Txt variant="read" tone={on ? 'bright' : !on && full ? 'textMuted' : 'text'} fontWeight={on ? 'semibold' : 'regular'} numberOfLines={1} layout={{ flex: 1 }}>{name}</Txt>
               {/* A ring to pick; a glass circle with a tick once picked. */}
               <View layout={{ width: 28, height: 28, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', ...(on ? {} : { borderWidth: 1.5 }) }} style={{ cornerRadius: 14, borderColor: t.c.border }}>
                 {on && <Glass />}

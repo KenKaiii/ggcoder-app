@@ -63,7 +63,7 @@ function RuleKey({ label, spoken, onPress }: { label: string; spoken: string; on
   const t = useTheme()
   return (
     <Tap onPress={onPress} label={spoken} layout={{ justifyContent: 'center', paddingHorizontal: t.space.xs }}>
-      <Text font={t.mono} fontSize={12} lineHeight={17} color={t.c.textDim}>{label}</Text>
+      <Text font={t.mono} fontSize={12} lineHeight={17} color={t.c.textMuted}>{label}</Text>
     </Tap>
   )
 }
@@ -73,11 +73,11 @@ function MermaidRule({ source, showSource, onToggleSource }: { source: string; s
   const t = useTheme()
   const [copied, copy] = useCopy(source)
   const line = <View layout={{ flex: 1, height: 1 }} style={{ background: mix(t.c.panel, t.c.text, 0.22) }} />
-  const dot = <Text font={t.mono} fontSize={12} lineHeight={17} color={t.c.textDim}>·</Text>
+  const dot = <Text font={t.mono} fontSize={12} lineHeight={17} color={t.c.textMuted}>·</Text>
   return (
     <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
       {line}
-      <Text font={t.mono} fontSize={12} lineHeight={17} color={t.c.textDim}>mermaid</Text>
+      <Text font={t.mono} fontSize={12} lineHeight={17} color={t.c.textMuted}>mermaid</Text>
       {onToggleSource && (
         <>
           {dot}

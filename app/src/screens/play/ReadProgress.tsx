@@ -70,7 +70,7 @@ export function ReadProgress({ channel, done: finished = false }: { channel: Pic
     fill: ink,
     head: mix(ink, t.c.glass, 0.3),
     glint: t.c.textSecondary,
-    rest: mix(t.c.textDim, t.c.glass, 0.45),
+    rest: mix(t.c.textMuted, t.c.glass, 0.45),
     flash: t.c.bright,
   }
   const paint = (runs: readonly BarRun[]) => monoRuns(runs.map((r) => ({ text: r.text, color: inks[r.kind] })))
@@ -108,7 +108,7 @@ export function ReadProgress({ channel, done: finished = false }: { channel: Pic
                 selectable={false}
                 numberOfLines={1}
               />
-              <Txt variant="caption" tone={read && finished ? 'textSecondary' : 'textDim'} layout={{ width: 52 }}>{read ? 'read' : 'reading'}</Txt>
+              <Txt variant="caption" tone={read && finished ? 'textSecondary' : 'textMuted'} layout={{ width: 52 }}>{read ? 'read' : 'reading'}</Txt>
             </View>
           )
         })}

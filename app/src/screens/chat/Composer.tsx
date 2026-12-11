@@ -1,10 +1,9 @@
-import { forwardRef, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Image, RendererContext, ScrollView, ScrollViewContent, TextInput, View, type TextInputRef, type ViewRef } from 'nitro-ui-renderer'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import { Image, ScrollView, ScrollViewContent, TextInput, View, type TextInputRef, type ViewRef } from 'nitro-ui-renderer'
 import { useNav } from '../../navigation'
 import { haptic, pickFiles, pickPhotos, type PickedFile } from '../../platform'
 import type { Attachment } from '../../store/app'
 import { useApp, useStore } from '../../store/context'
-import { useReducedMotion } from '../../store/prefs'
 import { useTheme } from '../../theme'
 import { mix, over } from '../../theme/tokens'
 import { dataUrlImage } from '../../ui/data-image'
@@ -25,6 +24,10 @@ import { useKeyboardHeight, useKeyboardUp, useRootHeight } from '../../ui/screen
 import { useWindowInsets } from '../../ui/window-insets'
 import { HEAD } from '../../ui/FloatingHead'
 import { AskPanel } from './Ask'
+import { askHoldKey, holdAsk, holdOutlived, releaseAsk } from './ask-hold'
+import { useFold, useSpringLayout } from '../../ui/spring'
+import { Fold } from '../../ui/Motion'
+import { TRAY_EDGE, TRAY_GAP, TRAY_PAD, TRAY_TEXT, TrayMark } from '../../ui/TrayHead'
 
 export interface ComposerHandle {
   /** Fill the box (a PR card's Request changes) and remember the meta for the next send. */
@@ -125,27 +128,22 @@ export const Composer = forwardRef<ComposerHandle, { sessionKey: string; name?: 
     setMinimised(prompt ? opensMinimised(prompt.id, seed?.open ?? false, historyIn.current ? Date.now() - openedAt.current : 0) : false)
     if (seed?.focus) setFocusAsk((n) => n + 1)
   }
-  const renderer = useContext(RendererContext)
-  const reduced = useReducedMotion()
   const box = useRef<ViewRef>(null)
+  const heldAsk = useRef<string | null>(null)
+  const boxSpring = useSpringLayout(box)
+  const rootSpring = useSpringLayout(root)
   const minimise = (next: boolean) => {
     if (prompt) rememberAskMinimised(prompt.id, next)
     if (next) input.current?.blur()
-    const v = box.current
-    if (!v || !renderer || reduced) return setMinimised(next)
     // The layout is worked out inside the spring, so heights, fades and the chevron move as one.
-    v.animateSpring(0.5, 1, () => renderer.flushSync(() => setMinimised(next))).startAnimation()
+    boxSpring.run(() => setMinimised(next))
   }
   // Folds the menu and the + tray in the same spring, as the keyboard goes down.
-  const tuckAway = () => {
-    const change = () => {
+  const tuckAway = () =>
+    rootSpring.run(() => {
       setMenuShut(true)
       setAdding(false)
-    }
-    const v = root.current
-    if (!v || !renderer || reduced) return change()
-    v.animateSpring(0.5, 1, () => renderer.flushSync(change)).startAnimation()
-  }
+    })
   // Something else, from the Needs-you sheet: the answer is typed here.
   useEffect(() => {
     if (focusAsk > 0) input.current?.focus()
@@ -259,17 +257,26 @@ export const Composer = forwardRef<ComposerHandle, { sessionKey: string; name?: 
       return
     }
     setError(null)
+    // The card folds away at the tap, as it looked; a failed send brings it back with the error and the words.
+    const typed = text
+    const held = ask ? askHoldKey(sessionKey, ask.id) : null
+    if (held) {
+      holdAsk(held)
+      heldAsk.current = held
+    }
+    setBusy('answer')
+    setInput('')
+    haptic('light')
     try {
-      setBusy('answer')
       if (request) {
         // Gone at once: the request leaves Play's state only when the computer has it.
         setSentRequest(request.askId)
         await store.answerRequest(request, step.answers, sessionKey)
       } else await store.answer(sessionKey, prompt.id, step.answers)
-      setInput('')
-      haptic('light')
     } catch (err) {
       setSentRequest(null)
+      if (held) releaseAsk(held)
+      setInput(typed)
       haptic('error')
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -288,7 +295,13 @@ export const Composer = forwardRef<ComposerHandle, { sessionKey: string; name?: 
   const closeAsk = () => {
     if (!ask) return
     setError(null)
-    store.skipQuestion(sessionKey, ask.prompt.id).catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
+    const held = askHoldKey(sessionKey, ask.id)
+    holdAsk(held)
+    heldAsk.current = held
+    store.skipQuestion(sessionKey, ask.prompt.id).catch((err: unknown) => {
+      releaseAsk(held)
+      setError(err instanceof Error ? err.message : String(err))
+    })
   }
 
   const stop = async () => {
@@ -320,58 +333,75 @@ export const Composer = forwardRef<ComposerHandle, { sessionKey: string; name?: 
   // A draft shows Send even while GG works: the phone has no Enter key to queue with.
   const stopping = !answering && showStop
   const lit = answering ? answerable : hasContent
-  const placeholder = answering && question ? askFieldPlaceholder(question) : name ? `Ask ${name}` : PLACEHOLDER
   // Multiline inputs default to 120pt tall; size to the text so a short prompt sits on one line.
   const fieldLines = Math.min(6, Math.max(1, text.split('\n').length, Math.ceil(text.length / FIELD_CHARS)))
   const fieldHeight = 22 * fieldLines + 16
-  // A question that goes (answered, or dropped by sending a message instead) folds away with the card's spring, not in one frame.
+  // A question that comes opens in the card's spring; one that goes (answered, skipped, or dropped by
+  // sending a message instead) folds away as it last looked, not in one frame.
   const live = prompt && question ? { prompt, page, picks, ask, minimised } : null
   const lastLive = useRef(live)
-  const [parting, setParting] = useState<NonNullable<typeof live> | null>(null)
-  const [folded, setFolded] = useState(false)
-  if (live) {
-    lastLive.current = live
-    if (parting) setParting(null)
-  } else if (lastLive.current) {
-    if (!reduced) setParting(lastLive.current)
-    lastLive.current = null
-  }
-  useLayoutEffect(() => {
-    if (!parting) return setFolded(false)
-    // A tick on: flushSync can't apply inside React's commit, and the fold would land in one frame.
-    const start = setTimeout(() => {
-      const v = box.current
-      if (!v || !renderer) return setParting(null)
-      v.animateSpring(0.5, 1, () => renderer.flushSync(() => setFolded(true))).startAnimation()
-    }, 0)
-    const end = setTimeout(() => setParting(null), 550)
-    return () => (clearTimeout(start), clearTimeout(end))
-  }, [parting, renderer])
-  const shownAsk = live ?? parting
+  if (live) lastLive.current = live
+  const askFold = useFold(!!live, box)
+  const shownAsk = live ?? (askFold.mounted ? lastLive.current : null)
+  const leaving = !live && !!shownAsk
   const shownQuestion = shownAsk ? (shownAsk.prompt.questions[shownAsk.page] ?? null) : null
-  const folding = !!parting && folded
-  const onlyAsk = !adding && attachments.length === 0
-  const panel = (shownAsk && shownQuestion) || adding || attachments.length > 0
+  const folding = askFold.folded
+  // Folded away: its answered card arrives in the chat now.
+  const goneAsk = askFold.mounted ? null : lastLive.current?.ask
+  useEffect(() => {
+    if (goneAsk) releaseAsk(askHoldKey(sessionKey, goneAsk.id))
+  }, [goneAsk, sessionKey])
+  const liveAskKey = live?.ask ? askHoldKey(sessionKey, live.ask.id) : null
+  const liveShown = !!live
+  useEffect(() => {
+    const key = heldAsk.current
+    if (!key || !holdOutlived(key, liveAskKey, liveShown)) return
+    releaseAsk(key)
+    heldAsk.current = null
+  }, [liveAskKey, liveShown])
+  useEffect(() => () => {
+    const last = lastLive.current?.ask
+    if (last) releaseAsk(askHoldKey(sessionKey, last.id))
+    if (heldAsk.current) releaseAsk(heldAsk.current)
+    heldAsk.current = null
+  }, [sessionKey])
+  // A question folding away keeps its hint in the field until it has gone.
+  const asked = answering ? question : leaving && !shownAsk.minimised ? shownQuestion : null
+  const placeholder = asked ? askFieldPlaceholder(asked) : name ? `Ask ${name}` : PLACEHOLDER
+  // The + choices and the attachments open and fold in the card's spring too; the card itself folds once all it holds has.
+  const addFold = useFold(adding, box)
+  const lastAttachments = useRef(attachments)
+  if (attachments.length > 0) lastAttachments.current = attachments
+  const attachFold = useFold(attachments.length > 0, box)
+  const boxFolded = (!shownAsk || folding) && (!addFold.mounted || addFold.folded) && (!attachFold.mounted || attachFold.folded)
+  const panel = (shownAsk && shownQuestion) || addFold.mounted || attachFold.mounted
+  // A card's part folded to nothing also takes back the gap after it.
+  const part = (folded: boolean) => ({ layout: { overflow: 'hidden' as const, ...(folded ? { height: 0, marginBottom: -t.space.xs } : {}) }, style: { opacity: folded ? 0 : 1 } })
+  const menuOpen = !!menu && !(menu.loading && menu.rows.length === 0) && !menuShut
+  const lastMenu = useRef(menu)
+  if (menu && menuOpen) lastMenu.current = menu
+  const lastError = useRef(error)
+  if (error) lastError.current = error
   return (
     <View ref={root} layout={{ paddingHorizontal: t.space.gutter, gap: t.space.sm }}>
-      {menu && !(menu.loading && menu.rows.length === 0) && (
-        // Shut, it folds to nothing where it stood (its gap taken back), so the box below doesn't jump.
-        <View layout={menuShut ? { height: 0, marginBottom: -t.space.sm, overflow: 'hidden' } : {}} style={{ opacity: menuShut ? 0 : 1 }} isUserInteractionEnabled={!menuShut}>
-          <ComposerMenu menu={menu} onChoose={choose} />
-        </View>
-      )}
-      {error && <Txt variant="caption" tone="error" layout={{ paddingHorizontal: t.space.xs }}>{error}</Txt>}
+      {/* It opens and folds where it stands (its gap taken back), so the box below doesn't jump. */}
+      <Fold present={menuOpen} collapse={{ marginBottom: -t.space.sm }}>
+        {lastMenu.current && <ComposerMenu menu={menuOpen && menu ? menu : lastMenu.current} onChoose={choose} />}
+      </Fold>
+      <Fold present={!!error} collapse={{ marginBottom: -t.space.sm }}>
+        <Txt variant="meta" tone="error" layout={{ paddingLeft: TRAY_TEXT, paddingRight: t.space.xs }}>{error ?? lastError.current ?? ''}</Txt>
+      </Fold>
       {top}
       {/* What the message carries or answers sits in its own card above the field. */}
       {panel && (
         <View
           ref={box}
-          layout={{ padding: folding && onlyAsk ? 0 : t.space.xs, gap: t.space.xs, overflow: 'hidden', ...(folding && onlyAsk ? { height: 0, marginBottom: -t.space.sm } : {}) }}
-          style={{ cornerRadius: t.radius.composer, opacity: folding && onlyAsk ? 0 : 1 }}
+          layout={{ padding: boxFolded ? 0 : t.space.xs, gap: t.space.xs, overflow: 'hidden', ...(boxFolded ? { height: 0, marginBottom: -t.space.sm } : {}) }}
+          style={{ cornerRadius: t.radius.composer, opacity: boxFolded ? 0 : 1 }}
         >
           <Glass radius={t.radius.composer} />
           {shownAsk && shownQuestion && (
-            <View layout={folding ? { height: 0, overflow: 'hidden' } : {}} style={{ opacity: folding ? 0 : 1 }} isUserInteractionEnabled={!parting}>
+            <View {...part(folding)} isUserInteractionEnabled={!leaving}>
               <AskPanel
                 prompt={shownAsk.prompt}
                 page={shownAsk.page}
@@ -391,8 +421,9 @@ export const Composer = forwardRef<ComposerHandle, { sessionKey: string; name?: 
                       label={shownAsk.page < shownAsk.prompt.questions.length - 1 ? 'Next' : 'Submit'}
                       kind="primary"
                       size="sm"
-                      busy={busy === 'answer'}
-                      disabled={!live || !online || !canAnswer(shownQuestion, shownAsk.picks, text)}
+                      // Leaving, it keeps the look it had when tapped.
+                      busy={!leaving && busy === 'answer'}
+                      disabled={!leaving && (!online || !canAnswer(shownQuestion, shownAsk.picks, text))}
                       onPress={() => void next()}
                     />
                   </>
@@ -400,14 +431,20 @@ export const Composer = forwardRef<ComposerHandle, { sessionKey: string; name?: 
               />
             </View>
           )}
-          {adding && (
-            <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, padding: t.space.xs }}>
-              <TrayKey icon="photo" label="Photos" onPress={() => void add('photos')} />
-              <TrayKey icon="file" label="Files" onPress={() => void add('files')} />
-              <ModelReadout sessionKey={sessionKey} />
+          {addFold.mounted && (
+            <View {...part(addFold.folded)} isUserInteractionEnabled={adding}>
+              <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, padding: t.space.xs }}>
+                <Button icon="photo" label="Photos" kind="plain" size="sm" onPress={() => void add('photos')} />
+                <Button icon="file" label="Files" kind="plain" size="sm" onPress={() => void add('files')} />
+                <ModelReadout sessionKey={sessionKey} />
+              </View>
             </View>
           )}
-          {attachments.length > 0 && <AttachmentRow attachments={attachments} onRemove={(i) => setAttachments((list) => list.filter((_, j) => j !== i))} />}
+          {attachFold.mounted && (
+            <View {...part(attachFold.folded)} isUserInteractionEnabled={attachments.length > 0}>
+              <AttachmentRow attachments={attachments.length > 0 ? attachments : lastAttachments.current} onRemove={(i) => setAttachments((list) => list.filter((_, j) => j !== i))} />
+            </View>
+          )}
         </View>
       )}
       <View layout={{ flexDirection: 'row', alignItems: 'flex-end', gap: t.space.sm }}>
@@ -441,7 +478,7 @@ export const Composer = forwardRef<ComposerHandle, { sessionKey: string; name?: 
           >
             <View layout={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }} style={{ background: stopping ? over(t.c.washStrong, t.c.field) : lit ? t.c.heat : t.c.wash, cornerRadius: 16 }}>
               <View layout={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' }} style={{ opacity: stopping ? 0 : 1 }}>
-                <Icon name="send" size={16} color={lit ? t.c.onHeat : t.c.textDim} />
+                <Icon name="send" size={16} color={lit ? t.c.onHeat : t.c.textMuted} />
               </View>
               <View layout={{ width: 12, height: 12 }} style={{ background: t.c.bright, cornerRadius: 2, opacity: stopping ? 1 : 0 }} />
             </View>
@@ -476,8 +513,8 @@ function AttachmentRow({ attachments, onRemove }: { attachments: Attachment[]; o
                 <Image image={image} resizeMode="cover" layout={{ width: 84, height: 84 }} style={{ cornerRadius: t.radius.control }} />
               </AccessibleView>
               <Tap onPress={() => onRemove(i)} label={`Remove ${a.name}`} layout={{ position: 'absolute', top: -10, right: -10, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
-                <View layout={{ width: 22, height: 22, alignItems: 'center', justifyContent: 'center' }} style={{ background: t.c.raised, cornerRadius: 11 }}>
-                  <Icon name="close" size={12} tone="text" />
+                <View layout={{ width: 24, height: 24, alignItems: 'center', justifyContent: 'center' }} style={{ background: t.c.raised, cornerRadius: 12 }}>
+                  <Icon name="close" size={14} tone="text" />
                 </View>
               </Tap>
             </View>
@@ -490,9 +527,9 @@ function AttachmentRow({ attachments, onRemove }: { attachments: Attachment[]; o
             layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs, paddingHorizontal: t.space.sm, minHeight: 44, maxWidth: '100%' }}
           >
             <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs, height: 28, paddingHorizontal: t.space.sm, borderWidth: 1, flexShrink: 1 }} style={{ cornerRadius: t.radius.pill, borderColor: t.c.border }}>
-              <Icon name={a.kind === 'video' ? 'play' : 'file'} size={14} tone="textDim" />
+              <Icon name={a.kind === 'video' ? 'play' : 'file'} size={14} tone="textMuted" />
               <Txt variant="meta" tone="text" numberOfLines={1} layout={{ flexShrink: 1 }}>{a.name}</Txt>
-              <Icon name="close" size={12} tone="textDim" />
+              <Icon name="close" size={14} tone="textMuted" />
             </View>
           </Tap>
         )
@@ -506,27 +543,31 @@ function ComposerMenu({ menu, onChoose }: { menu: Menu; onChoose: (s: Suggestion
   const t = useTheme()
   const files = menu.kind === '@'
   const noun = files ? 'files' : 'commands'
-  // The question card's glass and corners: everything over the message box is one family.
+  // The question card's glass, corners and columns (TrayHead): everything over the message box is one family.
+  const count = menu.rows.length
   return (
-    <View layout={{ paddingVertical: t.space.xs, overflow: 'hidden' }} style={{ cornerRadius: t.radius.composer }}>
+    <View layout={{ paddingBottom: TRAY_PAD, overflow: 'hidden' }} style={{ cornerRadius: t.radius.composer }}>
       <Glass radius={t.radius.composer} />
-      <Txt variant="caption" tone="textDim" fontWeight="semibold" layout={{ paddingHorizontal: t.space.md, paddingTop: t.space.sm, paddingBottom: t.space.xs }}>{files ? 'FILES' : 'COMMANDS'}</Txt>
+      <AccessibleView isElement role="header" label={files ? 'Files' : 'Commands'} layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, minHeight: 44, paddingLeft: TRAY_TEXT, paddingRight: TRAY_EDGE }}>
+        <Txt variant="body" tone="text" fontWeight="medium">{files ? 'Files' : 'Commands'}</Txt>
+        {count > 0 ? <Txt variant="body" tone="textMuted">{`${count} match${count === 1 ? '' : 'es'}`}</Txt> : null}
+      </AccessibleView>
       {/* A scroll view has no height of its own: up to five and a half rows, the half one saying there's more. */}
-      <ScrollView layout={{ flex: 0, height: menu.rows.length === 0 ? MENU_ROW : Math.min(menu.rows.length, MENU_ROWS_SHOWN) * MENU_ROW }}>
-        <ScrollViewContent layout={{ paddingHorizontal: t.space.xs }}>
-          {menu.rows.length === 0 ? (
-            <View layout={{ height: MENU_ROW, justifyContent: 'center', paddingHorizontal: t.space.sm }}>
-              <Txt variant="meta" tone="textDim">{menu.query ? `No ${noun} matching “${menu.query}”` : `No ${noun} found`}</Txt>
+      <ScrollView layout={{ flex: 0, height: count === 0 ? MENU_ROW : Math.min(count, MENU_ROWS_SHOWN) * MENU_ROW }}>
+        <ScrollViewContent layout={{ paddingHorizontal: TRAY_PAD }}>
+          {count === 0 ? (
+            <View layout={{ height: MENU_ROW, justifyContent: 'center', paddingLeft: TRAY_TEXT - TRAY_PAD }}>
+              <Txt variant="meta" tone="textMuted">{menu.query ? `No ${noun} matching “${menu.query}”` : `No ${noun} found`}</Txt>
             </View>
           ) : (
             menu.rows.map((s) => (
-              <Tap key={s.key} onPress={() => onChoose(s)} label={s.detail ? `${s.label}, ${s.detail}` : s.label} haptic="selection" layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingHorizontal: t.space.sm, height: MENU_ROW }} style={{ cornerRadius: MENU_ROW / 2 }}>
-                <View layout={{ width: 30, height: 30, alignItems: 'center', justifyContent: 'center', flexShrink: 0 }} style={{ background: t.c.washStrong, cornerRadius: 15 }}>
-                  <Icon name={files ? 'file' : 'skill'} size={15} tone="bright" />
-                </View>
+              <Tap key={s.key} onPress={() => onChoose(s)} label={s.detail ? `${s.label}, ${s.detail}` : s.label} haptic="selection" layout={{ flexDirection: 'row', alignItems: 'center', columnGap: TRAY_GAP, paddingLeft: TRAY_EDGE - TRAY_PAD, paddingRight: t.space.sm, height: MENU_ROW }} style={{ cornerRadius: t.radius.key }}>
+                <TrayMark>
+                  <Icon name={files ? 'file' : 'skill'} size={16} tone="textMuted" />
+                </TrayMark>
                 <View layout={{ flex: 1, gap: 1 }}>
-                  <Txt variant="read" tone="bright" fontWeight="semibold" mono={files} numberOfLines={1}>{s.label}</Txt>
-                  {s.detail ? <Txt variant="meta" tone="textDim" numberOfLines={1}>{s.detail}</Txt> : null}
+                  <Txt variant="body" tone="text" fontWeight="medium" mono={files} numberOfLines={1}>{s.label}</Txt>
+                  {s.detail ? <Txt variant="meta" tone="textMuted" numberOfLines={1}>{s.detail}</Txt> : null}
                 </View>
               </Tap>
             ))
@@ -537,21 +578,9 @@ function ComposerMenu({ menu, onChoose }: { menu: Menu; onChoose: (s: Suggestion
   )
 }
 
-const MENU_ROW = 48
+const MENU_ROW = 44
 const MENU_ROWS_SHOWN = 5.5
 
-/** One key of the + tray (Photos, Files): a capsule on glass. */
-function TrayKey({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
-  const t = useTheme()
-  return (
-    <Tap onPress={onPress} label={label} layout={{ flexDirection: 'row', gap: t.space.xs, alignItems: 'center', height: TRAY_KEY, paddingHorizontal: t.space.md, overflow: 'hidden' }} style={{ cornerRadius: TRAY_KEY / 2 }}>
-      <Glass />
-      <Icon name={icon} size={16} tone="bright" />
-      <Txt variant="meta" tone="bright" fontWeight="semibold">{label}</Txt>
-    </Tap>
-  )
-}
-const TRAY_KEY = 40
 
 /** In the box's toolbar, right-aligned before Send (desktop Deck model key): the provider's logo, the short name and thinking; plan mode on the left. */
 function ModelReadout({ sessionKey }: { sessionKey: string }) {
@@ -566,15 +595,15 @@ function ModelReadout({ sessionKey }: { sessionKey: string }) {
   return (
     <View layout={{ flex: 1, flexDirection: 'row', alignItems: 'center', minHeight: 44 }}>
       <View layout={{ flex: 1 }} />
-      {state?.planMode ? <Txt variant="meta" tone="textDim" layout={{ paddingRight: t.space.xs }}>Plan mode</Txt> : null}
+      {state?.planMode ? <Txt variant="meta" tone="textMuted" layout={{ paddingRight: t.space.xs }}>Plan mode</Txt> : null}
       <Tap
         onPress={() => nav.push('Model', { key: sessionKey })}
         label={`Model ${current?.name ?? name}${thinking ? `, thinking ${thinking}` : ''}. Change`}
         layout={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: t.space.xs, flexShrink: 1 }}
       >
         <ProviderMark provider={current?.provider ?? state?.provider ?? ''} endpoint={current?.endpoint} size={14} />
-        <Txt variant="meta" tone="textDim" numberOfLines={1} layout={{ flexShrink: 1 }}>{name}</Txt>
-        {thinking ? <Txt variant="meta" tone="textDim">{thinking}</Txt> : null}
+        <Txt variant="meta" tone="textMuted" numberOfLines={1} layout={{ flexShrink: 1 }}>{name}</Txt>
+        {thinking ? <Txt variant="meta" tone="textMuted">{thinking}</Txt> : null}
       </Tap>
     </View>
   )

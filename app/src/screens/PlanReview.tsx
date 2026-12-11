@@ -55,7 +55,7 @@ export function PlanReviewScreen() {
         <TextInput ref={field} multiline onTextChanged={(c) => setFeedback(c.text)} layout={{ minHeight: 88, maxHeight: 160, paddingHorizontal: t.space.md - 4, paddingVertical: 2 }} />
       </View>
       <View layout={{ flexDirection: 'row', gap: t.space.sm }}>
-        <GlassKey label="Back" onPress={() => setRevising(false)} flex />
+        <GlassKey plain label="Back" onPress={() => setRevising(false)} flex />
         <GlassKey label="Send changes" onPress={() => void decide('revise')} disabled={!feedback.trim()} busy={busy === 'revise'} flex />
       </View>
     </>
@@ -64,7 +64,7 @@ export function PlanReviewScreen() {
       {error && <Txt variant="meta" tone="error">{error}</Txt>}
       <Txt variant="read" tone="textSecondary">Reject this plan? The agent drops it and waits for new instructions.</Txt>
       <View layout={{ flexDirection: 'row', gap: t.space.sm }}>
-        <GlassKey label="Keep it" onPress={() => setConfirmReject(false)} flex />
+        <GlassKey plain label="Keep it" onPress={() => setConfirmReject(false)} flex />
         <GlassKey label="Reject plan" danger onPress={() => void decide('rejected')} busy={busy === 'rejected'} flex />
       </View>
     </>
@@ -73,7 +73,7 @@ export function PlanReviewScreen() {
       {error && <Txt variant="meta" tone="error">{error}</Txt>}
       <GlassKey label="Accept and build" onPress={() => void decide('accepted')} busy={busy === 'accepted'} />
       <View layout={{ flexDirection: 'row', gap: t.space.sm }}>
-        <GlassKey label="Revise" onPress={() => (setRevising(true), setTimeout(() => field.current?.focus(), 50))} flex />
+        <GlassKey plain label="Revise" onPress={() => (setRevising(true), setTimeout(() => field.current?.focus(), 50))} flex />
         <GlassKey label="Reject" danger onPress={() => setConfirmReject(true)} flex />
       </View>
     </>

@@ -10,9 +10,9 @@ import { Txt } from './Txt'
 /** Text per tone, in the Studio's greys: brighter while the critters work, quiet once they're back (desktop CRITTER_TONE_COLOR). */
 const TONE: Readonly<Record<CritterTone, keyof Palette>> = {
   working: 'textSecondary',
-  done: 'textDim',
+  done: 'textMuted',
   failed: 'textSecondary',
-  stopped: 'textDim',
+  stopped: 'textMuted',
 }
 
 /**

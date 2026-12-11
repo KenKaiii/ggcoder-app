@@ -47,7 +47,7 @@ export function NewChannelPage({ shown, onMade }: { shown: boolean; onMade: () =
       <PageLabel>Name</PageLabel>
       <View layout={{ paddingHorizontal: t.space.gutter, gap: t.space.sm }}>
         <GlassField prefix="#" placeholder="channel-name" onChange={setName} />
-        <Txt variant="meta" tone={trimmed && !valid ? 'error' : 'textDim'} layout={{ paddingHorizontal: t.space.lg }}>{`Letters or digits joined by dashes, up to ${CHANNEL_NAME_MAX}.`}</Txt>
+        <Txt variant="meta" tone={trimmed && !valid ? 'error' : 'textMuted'} layout={{ paddingHorizontal: t.space.lg }}>{`Letters or digits joined by dashes, up to ${CHANNEL_NAME_MAX}.`}</Txt>
       </View>
 
       <PageLabel count={folders.length}>Projects</PageLabel>
