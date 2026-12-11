@@ -190,6 +190,39 @@ describe('PhoneLink Play', () => {
   })
 })
 
+describe('push registration', () => {
+  test('goes to the relay with the device token, again after every reconnect, and can be withdrawn', async () => {
+    const pc = new FakeComputer()
+    const { link, creds } = await paired(pc)
+    link.setPush({ apns: 'ab'.repeat(32), env: 'sandbox' })
+    link.setPush({ apns: 'ab'.repeat(32), env: 'sandbox' })
+    await until(() => pc.pushRegs.length > 0)
+    await tick()
+    expect(pc.pushRegs).toEqual([{ token: creds.token, apns: 'ab'.repeat(32), env: 'sandbox' }])
+    const c = pc.live()[0]!
+    c.closed = true
+    c.on.closed()
+    await until(() => pc.pushRegs.length === 2)
+    link.setPush(null)
+    await until(() => pc.pushRegs.length === 3)
+    expect(pc.pushRegs.at(-1)).toEqual({ token: creds.token, apns: null })
+  })
+
+  test('waits for the relay to accept the socket, and never registers a pairing token', async () => {
+    const pc = new FakeComputer()
+    const deps: LinkDeps = { socket: pc.socket, random, timing }
+    const link = PhoneLink.pair(deps, pc.pairingPayload(), 'iPhone', 'ios')
+    links.push(link)
+    link.setPush({ apns: 'cd'.repeat(32), env: 'production' })
+    let creds: Credentials | null = null
+    link.onPaired((c) => (creds = c))
+    link.start()
+    await until(() => link.status === 'online')
+    expect(pc.pushRegs).toEqual([{ token: creds!.token, apns: 'cd'.repeat(32), env: 'production' }])
+    expect(pc.clients.filter((x) => x.closed && x.token === null)).toHaveLength(0)
+  })
+})
+
 describe('coming back to the front', () => {
   // A retry that has backed off this far would keep the phone waiting most of a minute.
   const slow = { ...timing, backoffBaseMs: 60_000, backoffMaxMs: 60_000, wakeProbeMs: 60 }
@@ -227,9 +260,11 @@ describe('coming back to the front', () => {
     expect(sockets()).toBe(2)
   })
 
-  test('a socket that went quiet while the app slept is replaced straight away', async () => {
+  test('a socket that went quiet while the app slept is replaced straight away, push registration and all', async () => {
     const pc = new FakeComputer()
-    const { link, sleep, sockets } = await resumed(pc)
+    const { link, creds, sleep, sockets } = await resumed(pc)
+    link.setPush({ apns: 'ab'.repeat(32), env: 'sandbox' })
+    await until(() => pc.pushRegs.length === 1)
     // Asleep for a minute: the socket died without a word.
     pc.live()[0]!.closed = true
     sleep(60_000)
@@ -237,6 +272,8 @@ describe('coming back to the front', () => {
     expect(link.status).toBe('connecting')
     await until(() => link.status === 'online', 500)
     expect(sockets()).toBe(2)
+    await until(() => pc.pushRegs.length === 2)
+    expect(pc.pushRegs.at(-1)).toEqual({ token: creds.token, apns: 'ab'.repeat(32), env: 'sandbox' })
   })
 
   test('a link that answers its ping is left alone', async () => {

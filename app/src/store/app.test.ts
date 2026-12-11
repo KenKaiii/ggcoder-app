@@ -44,14 +44,16 @@ async function setup() {
     }
     reply({ t: 'res', id: msg.id, status: 200, body: { ok: true } })
   }
+  const cues: string[] = []
   const store = new AppStore({
     makeLink: (c) => PhoneLink.resume(deps, c),
     loadCredentials: () => saved,
     saveCredentials: (c) => (saved = c),
+    cue: (kind) => cues.push(kind),
   })
   stores.push(store)
   await until(() => store.getState().link === 'online')
-  return { pc, store, opened, imageReads, saved: () => saved, bump: () => sessionNo++ }
+  return { pc, store, opened, imageReads, cues, saved: () => saved, bump: () => sessionNo++ }
 }
 
 describe('AppStore', () => {
@@ -204,6 +206,16 @@ describe('AppStore', () => {
     })
     await until(() => store.getState().live.length === 1)
     expect(store.getState().live[0]!.status).toBe('ask')
+  })
+
+  test('a question showing up in the live list plays the ask sound', async () => {
+    const { store, pc, cues } = await setup()
+    const live = (status: string) => ({ t: 'live', sessions: [{ sessionId: 'x', sessionPath: '/s/x.jsonl', cwd: '/p', mode: 'code', chatAgent: 'general', title: null, status, window: false, phone: true }] })
+    pc.send(pc.live().at(-1)!, live('run'))
+    await until(() => store.getState().live[0]?.status === 'run')
+    pc.send(pc.live().at(-1)!, live('ask'))
+    await until(() => store.getState().live[0]?.status === 'ask')
+    expect(cues).toEqual(['ask'])
   })
 
   test('being unpaired on the computer forgets the pairing', async () => {

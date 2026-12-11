@@ -206,7 +206,11 @@ class Draft {
   }
 
   index(id: number | null): number {
-    return id === null ? -1 : this.s.items.findIndex((it) => it.id === id)
+    if (id === null) return -1
+    // From the end: the rows looked up (the reply being written, the sub-agent group) are the newest.
+    const items = this.s.items
+    for (let i = items.length - 1; i >= 0; i--) if (items[i]!.id === id) return i
+    return -1
   }
 
   // ── streaming text ──

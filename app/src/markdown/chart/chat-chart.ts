@@ -69,6 +69,11 @@ const DATE = /^\d{4}-\d{2}(-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\
 /** A number as people type it in a table: `$1,200`, `12.5%`, `1 000`; a gap is null; else undefined. */
 export function chartNumber(text: string): number | null | undefined {
   const raw = text.trim()
+  // Most cells are already plain numbers: nothing to strip.
+  if (PLAIN_NUMBER.test(raw)) {
+    const value = Number(raw)
+    return Number.isFinite(value) ? value : undefined
+  }
   if (raw === '' || GAP.test(raw)) return null
   let plain = raw
     .replace(/[\s_]/g, '')

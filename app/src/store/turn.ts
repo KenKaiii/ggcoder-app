@@ -124,14 +124,14 @@ export function arrivals(before: readonly number[] | null, now: readonly number[
  */
 export function workedLines(items: readonly Item[], finals: ReadonlyMap<number, number | undefined>): Map<number, string> {
   const out = new Map<number, string>()
-  let tools: ToolsItem['tools'] = []
+  let tools: ToolsItem['tools'][number][] = []
   let turnMs: number | undefined
   for (const item of items) {
     if (item.kind === 'user') {
       tools = []
       turnMs = undefined
     } else if (item.kind === 'tools') {
-      tools = [...tools, ...item.tools]
+      for (const tool of item.tools) tools.push(tool)
       if (item.turnMs !== undefined) turnMs = item.turnMs
     } else if (item.kind === 'assistant' && finals.has(item.id) && turnMs !== undefined) {
       out.set(item.id, workedFor(turnMs, tools))

@@ -45,6 +45,8 @@ export class FakeComputer {
     if (msg.t === 'req') reply({ t: 'res', id: msg.id, status: 200, body: { path: msg.path, session: msg.session } })
   }
   received: PhoneToHost[] = []
+  /** Push registrations the relay got, by the token they came with. */
+  pushRegs: { token: string; apns: string | null; env?: string }[] = []
   private seq = 0
 
   pairingPayload(exp = Date.now() + 300_000): PhonePairingPayload {
@@ -94,8 +96,13 @@ export class FakeComputer {
     return this.clients.filter((c) => !c.closed && c.token !== null)
   }
 
-  private fromClient(c: Client, f: { t: string; token?: string; d?: PhoneFrame }): void {
+  private fromClient(c: Client, f: { t: string; token?: string; d?: PhoneFrame; apns?: string | null; env?: string }): void {
     if (f.t === 'ping') return this.toClient(c, { t: 'pong' })
+    if (f.t === 'push') {
+      if (!c.token) return this.kick(c, 'unauthorized')
+      this.pushRegs.push({ token: c.token, apns: f.apns ?? null, ...(f.env ? { env: f.env } : {}) })
+      return
+    }
     if (f.t === 'auth') {
       if (!f.token || !this.grants.has(tokenHash(f.token))) return this.kick(c, 'unauthorized')
       c.token = f.token

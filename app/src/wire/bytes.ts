@@ -1,9 +1,28 @@
 // Byte helpers that run on Hermes, which has no TextEncoder, atob or Buffer.
 
 export function utf8Encode(s: string): Uint8Array {
-  const out: number[] = []
+  // Sized first, then filled: no growing array, no copy at the end.
+  let n = 0
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    if (c < 0x80) n += 1
+    else if (c < 0x800) n += 2
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+      const d = s.charCodeAt(i + 1)
+      if (d >= 0xdc00 && d <= 0xdfff) {
+        n += 4
+        i++
+      } else n += 3
+    } else n += 3
+  }
+  const out = new Uint8Array(n)
+  let o = 0
   for (let i = 0; i < s.length; i++) {
     let c = s.charCodeAt(i)
+    if (c < 0x80) {
+      out[o++] = c
+      continue
+    }
     if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
       const d = s.charCodeAt(i + 1)
       if (d >= 0xdc00 && d <= 0xdfff) {
@@ -11,35 +30,45 @@ export function utf8Encode(s: string): Uint8Array {
         i++
       } else c = 0xfffd
     } else if (c >= 0xd800 && c <= 0xdfff) c = 0xfffd
-    if (c < 0x80) out.push(c)
-    else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 63))
-    else if (c < 0x10000) out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63))
-    else out.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63))
+    if (c < 0x800) {
+      out[o++] = 0xc0 | (c >> 6)
+      out[o++] = 0x80 | (c & 63)
+    } else if (c < 0x10000) {
+      out[o++] = 0xe0 | (c >> 12)
+      out[o++] = 0x80 | ((c >> 6) & 63)
+      out[o++] = 0x80 | (c & 63)
+    } else {
+      out[o++] = 0xf0 | (c >> 18)
+      out[o++] = 0x80 | ((c >> 12) & 63)
+      out[o++] = 0x80 | ((c >> 6) & 63)
+      out[o++] = 0x80 | (c & 63)
+    }
   }
-  return new Uint8Array(out)
+  return out
 }
+
+/** UTF-16 code units per String.fromCharCode call: well under any engine's argument limit. */
+const CHUNK = 8192
 
 /** UTF-8 to text, replacing bad bytes as the WHATWG decoder does. */
 export function utf8Decode(b: Uint8Array): string {
-  let s = ''
-  let units: number[] = []
+  const parts: string[] = []
+  // Room for a whole chunk plus one surrogate pair, so a pair is never split across calls.
+  const units = new Array<number>(Math.min(b.length, CHUNK) + 2)
+  let u = 0
   let need = 0
   let seen = 0
   let cp = 0
   let lower = 0x80
   let upper = 0xbf
-  const push = (c: number) => {
-    if (c >= 0x10000) units.push(0xd800 + ((c - 0x10000) >> 10), 0xdc00 + ((c - 0x10000) & 0x3ff))
-    else units.push(c)
-    if (units.length > 8192) {
-      s += String.fromCharCode(...units)
-      units = []
-    }
-  }
   for (let i = 0; i < b.length; i++) {
+    if (u >= CHUNK) {
+      parts.push(String.fromCharCode.apply(null, units.slice(0, u)))
+      u = 0
+    }
     const x = b[i]!
     if (need === 0) {
-      if (x <= 0x7f) push(x)
+      if (x <= 0x7f) units[u++] = x
       else if (x >= 0xc2 && x <= 0xdf) (need = 1), (cp = x & 0x1f)
       else if (x >= 0xe0 && x <= 0xef) {
         if (x === 0xe0) lower = 0xa0
@@ -51,14 +80,14 @@ export function utf8Decode(b: Uint8Array): string {
         if (x === 0xf4) upper = 0x8f
         need = 3
         cp = x & 0x07
-      } else push(0xfffd)
+      } else units[u++] = 0xfffd
       continue
     }
     if (x < lower || x > upper) {
       need = seen = cp = 0
       lower = 0x80
       upper = 0xbf
-      push(0xfffd)
+      units[u++] = 0xfffd
       i-- // the byte starts over
       continue
     }
@@ -66,12 +95,16 @@ export function utf8Decode(b: Uint8Array): string {
     upper = 0xbf
     cp = (cp << 6) | (x & 0x3f)
     if (++seen === need) {
-      push(cp)
+      if (cp >= 0x10000) {
+        units[u++] = 0xd800 + ((cp - 0x10000) >> 10)
+        units[u++] = 0xdc00 + ((cp - 0x10000) & 0x3ff)
+      } else units[u++] = cp
       need = seen = cp = 0
     }
   }
-  if (need) push(0xfffd)
-  return s + String.fromCharCode(...units)
+  if (need) units[u++] = 0xfffd
+  parts.push(String.fromCharCode.apply(null, units.slice(0, u)))
+  return parts.length === 1 ? parts[0]! : parts.join('')
 }
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
@@ -83,22 +116,43 @@ const B64_INDEX = (() => {
   return t
 })()
 
+const B64_URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+const B64_CODES = Array.from(B64, (c) => c.charCodeAt(0))
+const B64_URL_CODES = Array.from(B64_URL, (c) => c.charCodeAt(0))
+
 export function toBase64(b: Uint8Array, url = false): string {
-  let s = ''
+  const T = url ? B64_URL_CODES : B64_CODES
+  const parts: string[] = []
+  // Character codes, a chunk at a time (a multiple of 4), turned into text in one call each.
+  const codes = new Array<number>(Math.min(CHUNK, Math.ceil(b.length / 3) * 4))
+  let c = 0
   let i = 0
   for (; i + 2 < b.length; i += 3) {
     const n = (b[i]! << 16) | (b[i + 1]! << 8) | b[i + 2]!
-    s += B64[n >> 18]! + B64[(n >> 12) & 63]! + B64[(n >> 6) & 63]! + B64[n & 63]!
+    codes[c++] = T[n >> 18]!
+    codes[c++] = T[(n >> 12) & 63]!
+    codes[c++] = T[(n >> 6) & 63]!
+    codes[c++] = T[n & 63]!
+    if (c === CHUNK) {
+      parts.push(String.fromCharCode.apply(null, codes))
+      c = 0
+    }
   }
   const rest = b.length - i
   if (rest === 1) {
     const n = b[i]! << 16
-    s += B64[n >> 18]! + B64[(n >> 12) & 63]! + (url ? '' : '==')
+    codes[c++] = T[n >> 18]!
+    codes[c++] = T[(n >> 12) & 63]!
+    if (!url) (codes[c++] = 61), (codes[c++] = 61)
   } else if (rest === 2) {
     const n = (b[i]! << 16) | (b[i + 1]! << 8)
-    s += B64[n >> 18]! + B64[(n >> 12) & 63]! + B64[(n >> 6) & 63]! + (url ? '' : '=')
+    codes[c++] = T[n >> 18]!
+    codes[c++] = T[(n >> 12) & 63]!
+    codes[c++] = T[(n >> 6) & 63]!
+    if (!url) codes[c++] = 61
   }
-  return url ? s.replace(/\+/g, '-').replace(/\//g, '_') : s
+  if (c > 0) parts.push(String.fromCharCode.apply(null, c === codes.length ? codes : codes.slice(0, c)))
+  return parts.length === 1 ? parts[0]! : parts.join('')
 }
 
 /** Standard or url-safe base64, padded or not; null on any stray character. */

@@ -1,8 +1,8 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createStackNavigator, NavigationContainer } from 'nitro-ui-navigation'
 import { useSafeAreaInsets, View } from 'nitro-ui-renderer'
 import type { Routes } from './navigation'
-import { createAppStore } from './store/boot'
+import { createAppStore, pushController } from './store/boot'
 import { StoreProvider, useApp, useStore } from './store/context'
 import { useTheme } from './theme'
 import { ChatScreen } from './screens/chat/Chat'
@@ -51,8 +51,27 @@ function Main() {
 function Screens() {
   const store = useStore()
   const [initialState] = useState(() => (store.getState().currentKey ? { index: 1, routes: [{ name: 'Home' as const }, { name: 'Chat' as const }] } : undefined))
-  const nav = useRef<DockNav | null>(null)
+  const nav = useRef<(DockNav & { navigate(name: string, params?: object): void }) | null>(null)
   const [page, setPage] = useState(() => pageOf(initialState))
+  const pageNow = useRef(page)
+  pageNow.current = page
+  // A tapped notification: its thread (Home shows a newly current thread as the chat), or its Play channel's page.
+  useEffect(
+    () =>
+      pushController()?.onTap((target) => {
+        const n = nav.current
+        const s = store.getState()
+        const current = s.currentKey ? s.sessions[s.currentKey] : undefined
+        if (target.kind === 'session' && current?.sessionPath === target.open.sessionPath) {
+          if (pageNow.current !== 'Chat') n?.navigate('Chat')
+          return
+        }
+        if (pageNow.current !== 'Home') n?.dispatch({ type: 'POP_TO_TOP' })
+        if (target.kind === 'channel') n?.navigate('Channel', { id: target.id })
+        else store.openSession(target.open).catch(() => {})
+      }),
+    [store],
+  )
   return (
     <DockHost page={page} nav={nav}>
     <NavigationContainer ref={nav as never} onStateChange={(s) => setPage(pageOf(s))} {...(initialState ? { initialState } : {})}>

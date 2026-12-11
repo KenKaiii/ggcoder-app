@@ -9,3 +9,10 @@ class_name = "RelayRoomObject"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RelayRoomObject"]
+
+# Push notifications. The key id and the .p8 key are secrets:
+#   wrangler secret put APNS_KEY_ID
+#   wrangler secret put APNS_PRIVATE_KEY   (paste the whole .p8 file)
+[vars]
+APNS_TEAM_ID = "396M7LY29W"
+APNS_TOPIC = "com.ggcoder.mobile"

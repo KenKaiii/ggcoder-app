@@ -18,6 +18,7 @@ import type {
   VisualMedia,
   WorkspaceMode,
   PlayMemorySnapshot,
+  PushEnv,
 } from '../wire/protocol'
 import { itemsFromHistory, type HistoryEntry } from './history'
 import { lateAnswerText } from './late-answer'
@@ -36,6 +37,7 @@ import {
   withHistory,
 } from './session'
 import { emptySession, type AskAnswers, type SessionView } from './types'
+import { createCues, type Cue } from './cues'
 
 /** The slice of PhoneLink the store uses (a fake in tests). */
 export interface LinkLike {
@@ -53,6 +55,8 @@ export interface LinkLike {
   request<T = unknown>(method: HttpMethod, path: string, opts?: { session?: string; body?: unknown; timeoutMs?: number }): Promise<Reply<T>>
   call<T = unknown>(method: HttpMethod, path: string, opts?: { session?: string; body?: unknown; timeoutMs?: number }): Promise<T>
   subscribe(session: string, cb: (type: string, data: unknown) => void): () => void
+  /** Absent on the demo's pretend computer. */
+  setPush?(reg: { apns: string; env: PushEnv } | null): void
 }
 
 export interface AppDeps {
@@ -60,6 +64,8 @@ export interface AppDeps {
   loadCredentials(): Credentials | null
   saveCredentials(creds: Credentials | null): void
   now?: () => number
+  /** A run finished or something needs the user, seen while the app is open (in-app sounds). */
+  cue?(kind: Cue): void
 }
 
 export interface Attachment {
@@ -130,9 +136,12 @@ export class AppStore {
   private readonly now: () => number
   /** On the demo's pretend computer: nothing about it is saved. */
   private demo = false
+  private pushReg: { apns: string; env: PushEnv } | null | undefined = undefined
+  private readonly cues: ReturnType<typeof createCues>
 
   constructor(private readonly deps: AppDeps) {
     this.now = deps.now ?? (() => Date.now())
+    this.cues = createCues({ now: this.now })
     const paired = deps.loadCredentials()
     this.state = {
       paired,
@@ -210,12 +219,29 @@ export class AppStore {
         this.set({ link: status, linkReason: link.reason, machine: link.machine ?? this.state.machine, ...(status === 'online' ? { linkedOnce: true } : {}) })
         if (status === 'unpaired') this.forget(link.reason)
       }),
-      link.onLive((live) => this.set({ live })),
-      link.onPlay((play) => this.set({ play, playError: null })),
+      link.onLive((live) => {
+        this.set({ live })
+        this.cue(this.cues.live(live))
+      }),
+      link.onPlay((play) => {
+        this.set({ play, playError: null })
+        this.cue(this.cues.play(play))
+      }),
       link.onOnline(() => void this.reopenAll()),
     ]
     this.set({ link: link.status, linkReason: link.reason, machine: link.machine ?? this.state.machine, linkedOnce: link.status === 'online' })
+    if (this.pushReg !== undefined) link.setPush?.(this.pushReg)
     link.start()
+  }
+
+  private cue(kind: Cue | null): void {
+    if (kind) this.deps.cue?.(kind)
+  }
+
+  /** This phone's APNs token for the relay (null withdraws it); kept for every later link. */
+  setPush(reg: { apns: string; env: PushEnv } | null): void {
+    this.pushReg = reg
+    this.link?.setPush?.(reg)
   }
 
   private detach(): void {
@@ -230,6 +256,7 @@ export class AppStore {
   /** This phone is no longer paired: drop everything tied to that computer. */
   private forget(reason: string | null): void {
     this.detach()
+    this.cues.reset()
     // Leaving the demo forgets nothing real: no pairing was saved for it.
     if (!this.demo) this.deps.saveCredentials(null)
     this.demo = false

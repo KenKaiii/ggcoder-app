@@ -28,10 +28,23 @@ export interface AsciiTitle {
   step(slept: number): { text: string; restLeft: number }
 }
 
-export function asciiTitle(word: string): AsciiTitle {
+/** Each word's lettering, built once: a screen's title is drawn again every time the screen opens. */
+const built = new Map<string, { intro: Clip; reform: Clip }>()
+const BUILT_MAX = 32
+
+function lettering(word: string): { intro: Clip; reform: Clip } {
+  const hit = built.get(word)
+  if (hit) return hit
   const room = Math.ceil(Array.from(word).length * ROOM_PER_LETTER)
   const intro = dissolveIntro({ words: [word], cols: room, rows: TITLE_ROWS, align: 'start' })
   const reform: Clip = { frame: dissolve({ words: [word, word], cols: room, rows: TITLE_ROWS, align: 'start' }), ...bannerTimeline(word, word) }
+  if (built.size >= BUILT_MAX) built.clear()
+  built.set(word, { intro, reform })
+  return { intro, reform }
+}
+
+export function asciiTitle(word: string): AsciiTitle {
+  const { intro, reform } = lettering(word)
   const formed = intro.frame(intro.end)
   const cols = Math.max(1, ...formed.split('\n').map((l) => l.trimEnd().length))
   const crop = (text: string) => text.split('\n').map((l) => Array.from(l).slice(0, cols).join('').padEnd(cols)).join('\n')

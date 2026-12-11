@@ -32,6 +32,9 @@ final class KeyboardDockView: UIView {
   }()
   private lazy var outsideTapRules = OutsideTapRules(dock: self)
   private weak var list: UICollectionView?
+  /// Looks for the list while the dock has none: the chat's list can be replaced (another session
+  /// opened) without the dock laying out again, and the new one would sit under the box uncovered.
+  private var seeker: CADisplayLink?
   /// Told of every tap outside the dock, typing or not (an open question minimises).
   var onTapOutside: (() -> Void)?
 
@@ -49,11 +52,13 @@ final class KeyboardDockView: UIView {
   override func didMoveToWindow() {
     super.didMoveToWindow()
     outsideTap.view?.removeGestureRecognizer(outsideTap)
-    guard let window else { return }
+    guard let window else {
+      stopSeeking()
+      return
+    }
     window.addGestureRecognizer(outsideTap)
     attachMarker()
     settle()
-    GGProbe.shared.start(self) // GGPROBE
   }
 
   // A taller or shorter dock (a second line, a question's card) moves the list's resting edge with it.
@@ -64,6 +69,7 @@ final class KeyboardDockView: UIView {
     // A list that arrived after the dock (a session that was still opening) is covered as soon as it's found.
     guard let list = dockedList() else {
       coveredHeight = -1
+      seekList()
       return
     }
     guard abs(bounds.height - coveredHeight) >= 0.5 || list !== coveredList else { return }
@@ -181,7 +187,37 @@ extension KeyboardDockView {
     list = firstList(in: parent)
     // Scrolling the chat puts the keyboard away, as in Messages.
     if let list, list.keyboardDismissMode == .none { list.keyboardDismissMode = .onDrag }
+    if let list { watch(list) }
     return list
+  }
+
+  // A hidden view inside the list says when the list leaves the screen, so the dock looks for its replacement.
+  private func watch(_ list: UICollectionView) {
+    guard !list.subviews.contains(where: { $0 is ListLeaveWatcher }) else { return }
+    let watcher = ListLeaveWatcher()
+    watcher.onLeave = { [weak self] in self?.seekList() }
+    list.addSubview(watcher)
+  }
+
+  fileprivate func seekList() {
+    guard under, window != nil, seeker == nil else { return }
+    let link = CADisplayLink(target: self, selector: #selector(seekTick))
+    link.preferredFrameRateRange = CAFrameRateRange(minimum: 10, maximum: 20)
+    link.add(to: .main, forMode: .common)
+    seeker = link
+  }
+
+  @objc private func seekTick() {
+    guard under, window != nil else { return stopSeeking() }
+    guard dockedList() != nil else { return }
+    stopSeeking()
+    coveredHeight = -1
+    setNeedsLayout()
+  }
+
+  private func stopSeeking() {
+    seeker?.invalidate()
+    seeker = nil
   }
 
   private func firstList(in view: UIView) -> UICollectionView? {
@@ -211,6 +247,24 @@ extension KeyboardDockView {
   }
 }
 
+/// Lives inside the docked list, unseen, to report the list leaving the window.
+private final class ListLeaveWatcher: UIView {
+  var onLeave: (() -> Void)?
+
+  override init(frame: CGRect) {
+    super.init(frame: .zero)
+    isHidden = true
+    isUserInteractionEnabled = false
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    if window == nil { onLeave?() }
+  }
+}
+
 /// When the outside tap counts: while the dock's own input has the keyboard or someone listens for it,
 /// only for touches outside the dock, and always alongside other gestures.
 private final class OutsideTapRules: NSObject, UIGestureRecognizerDelegate {
@@ -231,72 +285,5 @@ private final class OutsideTapRules: NSObject, UIGestureRecognizerDelegate {
 
   func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
     return true
-  }
-}
-
-// GGPROBE: temporary scroll recorder, here to catch a jump on a real phone that the Simulator doesn't
-// show. It keeps the last frames of where each visible row sat on screen and writes them to
-// tmp/ggscroll.log when scrolling stops or the app leaves the screen. Remove with its start() call.
-final class GGProbe: NSObject {
-  static let shared = GGProbe()
-  weak var dock: KeyboardDockView?
-  private var link: CADisplayLink?
-  private var lines: [String] = []
-  private var last = ""
-  private var dirty = false
-  private var quietFrames = 0
-  private let stamp: DateFormatter = {
-    let f = DateFormatter()
-    f.dateFormat = "HH:mm:ss.SSS"
-    return f
-  }()
-  func start(_ dock: KeyboardDockView) {
-    self.dock = dock
-    lines.append("\(stamp.string(from: Date())) OPEN")
-    dirty = true
-    guard link == nil else { return }
-    let l = CADisplayLink(target: self, selector: #selector(tick))
-    l.add(to: .main, forMode: .common)
-    link = l
-    NotificationCenter.default.addObserver(self, selector: #selector(flush), name: UIApplication.willResignActiveNotification, object: nil)
-    NotificationCenter.default.addObserver(self, selector: #selector(away), name: UIApplication.didEnterBackgroundNotification, object: nil)
-    NotificationCenter.default.addObserver(self, selector: #selector(back), name: UIApplication.willEnterForegroundNotification, object: nil)
-    flush()
-  }
-  @objc private func away() { lines.append("\(stamp.string(from: Date())) BACKGROUND"); dirty = true; flush() }
-  @objc private func back() { lines.append("\(stamp.string(from: Date())) FOREGROUND"); dirty = true }
-  @objc private func tick() {
-    guard let dock, let list = dock.ggprobeList() else { return }
-    let rows = list.indexPathsForVisibleItems.sorted().compactMap { ip -> String? in
-      guard let a = list.layoutAttributesForItem(at: ip) else { return nil }
-      return String(format: "%d:%.1f:%.1f", ip.item, a.frame.minY - list.contentOffset.y, a.frame.height)
-    }.joined(separator: ",")
-    let line = String(format: "off=%.1f size=%.1f inset=%.1f w=%.0f h=%.0f n=%d trk=%d dec=%d rows=%@", list.contentOffset.y, list.contentSize.height, list.contentInset.bottom, list.bounds.width, list.bounds.height, list.numberOfItems(inSection: 0), list.isTracking ? 1 : 0, list.isDecelerating ? 1 : 0, rows)
-    if line != last {
-      last = line
-      lines.append("\(stamp.string(from: Date())) \(line)")
-      if lines.count > 9000 { lines.removeFirst(3000) }
-      dirty = true
-      quietFrames = 0
-    } else if dirty {
-      quietFrames += 1
-      if quietFrames > 40 { flush() }
-    }
-  }
-  @objc func flush() {
-    guard dirty else { return }
-    dirty = false
-    quietFrames = 0
-    let text = lines.joined(separator: "\n")
-    let path = NSTemporaryDirectory() + "ggscroll.log"
-    DispatchQueue.global(qos: .utility).async { try? text.write(toFile: path, atomically: true, encoding: .utf8) }
-  }
-}
-extension KeyboardDockView {
-  func ggprobeList() -> UICollectionView? { superview.flatMap { ggprobeFirst(in: $0) } }
-  private func ggprobeFirst(in view: UIView) -> UICollectionView? {
-    if let found = view as? UICollectionView { return found }
-    for child in view.subviews { if let f = ggprobeFirst(in: child) { return f } }
-    return nil
   }
 }

@@ -36,6 +36,8 @@ function stepGlyph(status: ProofStep['status'], stage: ProofStage): GlyphStatus 
   return status === 'pending' && stage === 'running' ? 'run' : 'idle'
 }
 
+const STAGE_GLYPH: Record<ProofStage, GlyphStatus> = { plan: 'idle', running: 'run', pass: 'ok', fail: 'bad', partial: 'ask' }
+
 const STEP_WORD: Record<ProofStep['status'], string> = {
   pass: 'passed',
   fail: 'failed',
@@ -171,7 +173,7 @@ export function ProofCard({ proof }: { proof: Proof }) {
       head={{ icon: target.icon, ref: 'Proof', sub: target.label }}
       title={proof.title}
       // ui-design: keep middot-join — the desktop ProofCard's "<b>State</b> · detail" foot
-      foot={{ state: word, detail: more > 0 && proof.reportPath ? `${detail} · ${more} more in the report on your computer` : detail }}
+      foot={{ glyph: STAGE_GLYPH[proof.stage] ?? 'idle', state: word, detail }}
     >
       {proof.summary ? <Txt variant="body" tone="textSecondary">{proof.summary}</Txt> : null}
       {proof.steps.length > 0 && (
@@ -192,6 +194,12 @@ export function ProofCard({ proof }: { proof: Proof }) {
         </View>
       )}
       {shown.map((m) => (m.kind === 'video' ? <VideoCard key={m.path} video={m} /> : <ReplyImage key={m.path} src={m.path} alt={m.label ?? basename(m.path)} />))}
+      {more > 0 && proof.reportPath ? (
+        <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
+          <Icon name="monitor" size={14} tone="textMuted" />
+          <Txt variant="meta" tone="textMuted" layout={{ flex: 1 }}>{`${more} more ${more === 1 ? 'capture' : 'captures'} in the report on your computer`}</Txt>
+        </View>
+      ) : null}
     </ChatCard>
   )
 }

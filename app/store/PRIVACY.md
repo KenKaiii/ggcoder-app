@@ -1,6 +1,6 @@
 # GG Coder for iPhone: Privacy Policy
 
-_Last updated: 10 December 2026_
+_Last updated: 11 December 2026_
 
 GG Coder for iPhone ("the app") is made by Ken Kai. It's a companion to the GG Coder app on your own computer. This policy explains what the app handles and where it goes.
 
@@ -16,6 +16,8 @@ GG Coder for iPhone ("the app") is made by Ken Kai. It's a companion to the GG C
 
 **Pairing.** When you scan the code your computer shows, the app stores the pairing keys in your phone's Keychain. The relay keeps short-lived access grants so that only your paired devices can join your connection. The grants contain no personal information and are deleted when they expire.
 
+**Notifications.** If you allow notifications, your computer can let you know when a run finishes or GG Coder needs your answer, even with the app closed. Your phone gives our relay its Apple push token, which the relay keeps only for as long as the phone is paired. Your computer seals each notification's text with a key that only your phone holds (ChaCha20-Poly1305). The relay and Apple's push service carry that sealed text and a generic "GG Coder" banner. Neither can read what it says: your phone opens it when it arrives. The relay deletes the push token when you unpair, turn notifications off, or Apple reports the token is no longer valid. You can choose which notifications you get, or turn them off, in the app's Settings.
+
 **Camera.** The camera is used only to scan the pairing code. Images are not saved or sent anywhere.
 
 **Local network.** The app may look for GG Coder on your local network so it can connect directly.
@@ -25,6 +27,8 @@ GG Coder for iPhone ("the app") is made by Ken Kai. It's a companion to the GG C
 ## Service providers
 
 The relay runs on Cloudflare, which handles network traffic (including IP addresses) to deliver it, under its own privacy policy: https://www.cloudflare.com/privacypolicy/. We don't turn on request logging for the relay.
+
+Notifications are delivered by the Apple Push Notification service, under Apple's privacy policy: https://www.apple.com/legal/privacy/. Apple sees the push token and the sealed notification, not its text.
 
 ## Children
 

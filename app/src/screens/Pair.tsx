@@ -6,7 +6,7 @@ import { clipboard, haptic, onDeepLink, scanQR } from '../platform'
 import { DemoLink } from '../demo/demo-link'
 import { demoTarget } from '../demo/threads'
 import { DEV } from '../debug/dev'
-import { linkDeps } from '../store/boot'
+import { linkDeps, pushController } from '../store/boot'
 import { useStore } from '../store/context'
 import { useTheme } from '../theme'
 import { NotePill } from '../ui/LinkPill'
@@ -54,6 +54,8 @@ export function usePairing(reason: string | null, onStart: () => void) {
         active.current = null
         setState({ kind: 'paired', machine: payload.name })
         store.adoptPairing(creds, link)
+        // The one time the app asks to notify: right after the first pairing.
+        void pushController()?.askOnce()
       })
       const offStatus = link.onStatus((s) => {
         if (s !== 'refused' && s !== 'unpaired') return

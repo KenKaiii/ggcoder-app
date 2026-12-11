@@ -634,6 +634,35 @@ glyph.
   example: "Your computer is offline. GG Coder reconnects when it's back."
   with Retry.
 
+## Notifications and sounds
+
+- **When:** a run finishes ("Finished"), however short, or GG starts
+  waiting on the user: a question, a plan review, a new Play request ("Needs
+  you"). Never per message. One "needs you" per thread in 30 seconds, so a
+  coder's question and its Play request don't buzz twice. The computer decides
+  (ggcoder `phone-bridge/push.ts`) and the open app plays the same moments as
+  sounds (`app/src/store/cues.ts`).
+- **What it says:** the banner's title is where it happened (the project
+  folder, "Chat", or the Play channel and project); the body names the thread:
+  "Finished: Fix the login", "Needs you: …", "site asks: Ship it?". It's sealed
+  on the computer and opened on the phone by the notification extension; if it
+  can't be opened (the phone hasn't been unlocked since it started) the banner
+  stays "GG Coder · Open GG Coder to see what's new."
+- **Tap:** opens that thread as the chat (over Home), or the Play channel's
+  page when there's no thread. While the app is open, banners stay hidden and
+  the sound plays instead.
+- **Sounds:** two gentle tones made by `app/scripts/gen-sounds.py`, pleasant
+  enough to hear twice, never a ring. `gg-done` is two warm notes a major third
+  apart (C5, E5); `gg-ask` is one note leaning up into G5 with a faint echo.
+  Both fade in softly, last 0.6 s and peak under 40% volume. They play as
+  system sounds, so the ring switch silences them and they never interrupt
+  other audio.
+- **Settings › Notifications:** On / Off, then the kinds as chips (Finished,
+  Needs you, Sound). If the phone's Settings turned notifications off, the
+  section says so and offers "Open Settings". If permission was never asked,
+  it offers "Allow notifications". The app asks once on its own, right after
+  the first pairing. **Settings › Sounds:** On / Off for sounds in the app.
+
 ## Accessibility
 
 - Every interactive view carries a label, a role and a state through the

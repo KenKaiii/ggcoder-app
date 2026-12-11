@@ -4,6 +4,8 @@
 <dict>
 	<key>CFBundleDisplayName</key>
 	<string>GG Coder</string>
+	<key>GGKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)com.ggcoder.mobile.shared</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

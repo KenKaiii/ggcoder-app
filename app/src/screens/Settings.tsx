@@ -1,13 +1,15 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { View } from 'nitro-ui-renderer'
 import { Linking } from 'nitro-ui-core'
+import { openAppSettings } from '../platform'
+import { pushController, useNotifyAccess } from '../store/boot'
 import { useApp, useStore } from '../store/context'
 import { setPref, usePrefs, type ThemePref } from '../store/prefs'
 import { useTheme } from '../theme'
 import { Glass } from '../ui/Button'
 import { Glyph } from '../ui/Glyph'
 import { Icon } from '../ui/Icon'
-import { GlassKey, GlassSegmented, KEY, Page, PageLabel } from '../ui/Page'
+import { GlassChip, GlassKey, GlassSegmented, KEY, Page, PageLabel } from '../ui/Page'
 import { Tap } from '../ui/Tap'
 import { Txt } from '../ui/Txt'
 import { linkLine } from './link-line'
@@ -20,7 +22,59 @@ const THEMES: readonly { id: ThemePref; label: string }[] = [
   { id: 'light', label: 'Light' },
 ]
 
-/** Settings, one of Home's pages: the computer this phone steers, the theme, and what the app is. */
+const ON_OFF: readonly { id: 'on' | 'off'; label: string }[] = [
+  { id: 'on', label: 'On' },
+  { id: 'off', label: 'Off' },
+]
+
+const KINDS: readonly { key: 'notifyDone' | 'notifyAsk' | 'notifySound'; label: string }[] = [
+  { key: 'notifyDone', label: 'Finished' },
+  { key: 'notifyAsk', label: 'Needs you' },
+  { key: 'notifySound', label: 'Sound' },
+]
+
+/** Pushes (on, what for, with a sound) and GG's sounds while the app is open. */
+function Notifications({ shown }: { shown: boolean }) {
+  const t = useTheme()
+  const prefs = usePrefs()
+  const access = useNotifyAccess()
+  // Back from the phone's Settings, or just opened: permission may have changed.
+  useEffect(() => {
+    if (shown) void pushController()?.refresh()
+  }, [shown])
+  const blocked = access === 'denied' || access === 'restricted'
+  return (
+    <>
+      <PageLabel>Notifications</PageLabel>
+      <View layout={{ paddingHorizontal: t.space.gutter, gap: t.space.md }}>
+        <GlassSegmented label="Notifications" value={prefs.notify ? 'on' : 'off'} options={ON_OFF} onChange={(v) => setPref('notify', v === 'on')} />
+        <Txt variant="meta" tone="textSecondary" layout={{ paddingHorizontal: t.space.xs }}>A push when a run finishes or GG needs your answer, even with the app closed. What it says stays sealed until it reaches this phone.</Txt>
+        {prefs.notify && blocked ? (
+          <View layout={{ gap: t.space.sm }}>
+            <Txt variant="meta" tone="textSecondary" layout={{ paddingHorizontal: t.space.xs }}>Notifications are turned off for GG Coder in the phone's Settings.</Txt>
+            <GlassKey label="Open Settings" onPress={openAppSettings} />
+          </View>
+        ) : prefs.notify && access === 'undetermined' ? (
+          <GlassKey label="Allow notifications" onPress={() => void pushController()?.ask()} />
+        ) : prefs.notify ? (
+          <View layout={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
+            {KINDS.map((k) => (
+              <GlassChip key={k.key} label={k.label} on={prefs[k.key]} onPress={() => setPref(k.key, !prefs[k.key])} />
+            ))}
+          </View>
+        ) : null}
+      </View>
+
+      <PageLabel>Sounds</PageLabel>
+      <View layout={{ paddingHorizontal: t.space.gutter, gap: t.space.md }}>
+        <GlassSegmented label="Sounds in the app" value={prefs.sounds ? 'on' : 'off'} options={ON_OFF} onChange={(v) => setPref('sounds', v === 'on')} />
+        <Txt variant="meta" tone="textSecondary" layout={{ paddingHorizontal: t.space.xs }}>A chime in the app when a run finishes or GG needs you. Quiet while the phone is on silent.</Txt>
+      </View>
+    </>
+  )
+}
+
+/** Settings, one of Home's pages: the computer this phone steers, notifications, the theme, and what the app is. */
 export function SettingsPage({ shown }: { shown: boolean }) {
   const t = useTheme()
   const store = useStore()
@@ -69,6 +123,8 @@ export function SettingsPage({ shown }: { shown: boolean }) {
           <GlassKey label="Unpair this phone" danger onPress={() => setConfirm(true)} />
         )}
       </View>
+
+      <Notifications shown={shown} />
 
       <PageLabel>Theme</PageLabel>
       <View layout={{ paddingHorizontal: t.space.gutter }}>

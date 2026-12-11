@@ -28,26 +28,14 @@ import { RequestsTray } from './RequestsTray'
 import { PromptSendContext } from './Markdown'
 import { RecordingPlayerContext, type PlayRecording } from './ProofCard'
 import { ImageReaderContext } from './ReplyImage'
-import { arrivals, finalReplies, queueIdsForBubbles, timeMarkers, withheldReplies, workedLines, type TimeLabel } from '../../store/turn'
-import { activeChatErrorId } from '../../store/notice-copy'
-import { planOutcomes } from '../../store/plan-steps'
+import { arrivals } from '../../store/turn'
+import { RowsCache, type ItemData, type Rows } from './chat-rows'
 import type { PlayCritter } from '../../wire/protocol'
 import { ItemRow, PlaySkinContext, TimeMarker, ToolsTurnEnd, TURN_LANE, warmReply, type PlaySkin, type RowExtra, type TurnEnd } from './rows'
 import { elapsed, workingWord } from './working'
 import { EmptyHero } from './EmptyHero'
 import { emptyHint, emptyPhrases, showsEmpty } from './empty-state'
 import { useKeyboardUp } from '../../ui/screen-size'
-
-type ItemData = { item: Item; turn: TurnEnd | undefined; extra: RowExtra | undefined }
-/** Each kind of item is its own row type, so a recycled cell gets a row shaped like its last one. */
-type ItemType = 'user' | 'assistant' | 'tools' | 'item'
-type Rows = {
-  [K in ItemType]: ItemData
-} & {
-  time: { label: TimeLabel }
-  /** `folded`: the chat's last row ends in its own time lane, so the working line's slot can fold away. */
-  live: { tick: number; folded: boolean }
-}
 
 interface ChatCtx {
   sessionKey: string
@@ -80,48 +68,7 @@ export const projectName = (cwd: string) => cwd.split('/').filter(Boolean).pop()
 const warmed = new WeakSet<Item>()
 /** The newest replies are the rows the list builds first; older ones warm as their rows come. */
 const WARM_NEWEST = 24
-
-const itemType = (item: Item): ItemType => (item.kind === 'user' || item.kind === 'assistant' || item.kind === 'tools' ? item.kind : 'item')
-
-function rowsFor(items: readonly Item[], queue: readonly QueuedMessage[], running: boolean, kenRunning: boolean, tick: number, anchor: number) {
-  const rows: Parameters<ReturnType<typeof createListDataSource<Rows>>['replaceData']>[0][number][] = []
-  const markers = timeMarkers(items, Date.now())
-  const finals = finalReplies(items, running)
-  const worked = workedLines(items, finals)
-  const errorId = activeChatErrorId(items)
-  const outcomes = planOutcomes(items)
-  const queueIds = queueIdsForBubbles(items, queue)
-  // Replies show whole: one still being written has no row yet, and the working line speaks for it.
-  const withheld = withheldReplies(items, running, kenRunning)
-  const ids: number[] = []
-  for (const item of items) {
-    if (withheld.has(item.id)) continue
-    const label = markers.get(item.id)
-    if (label) rows.push({ type: 'time', key: `t${item.id}`, data: { label } })
-    const turn: TurnEnd | undefined = finals.has(item.id) ? { worked: worked.get(item.id), at: finals.get(item.id) } : undefined
-    // Tool calls take no row: the working line speaks for them. One that ends its turn leaves the turn's foot.
-    if (item.kind === 'tools' && (turn === undefined || item.endedAt === undefined)) continue
-    const outcome = outcomes.get(item.id)
-    const queueId = queueIds.get(item.id)
-    const extra: RowExtra | undefined = item.kind === 'error' ? { errorActive: item.id === errorId } : outcome ? { planOutcome: outcome } : queueId ? { queueId } : undefined
-    rows.push({ type: itemType(item), key: String(item.id), data: { item, turn, extra } })
-    ids.push(item.id)
-  }
-  let warm = WARM_NEWEST
-  for (let i = items.length - 1; i >= 0 && warm > 0; i--) {
-    const item = items[i]!
-    if (item.kind !== 'assistant' || item.live === true || withheld.has(item.id)) continue
-    warm--
-    if (warmed.has(item)) continue
-    warmed.add(item)
-    warmReply(item)
-  }
-  const last = items[items.length - 1]
-  const folded = items.length === 0 || (last !== undefined && finals.get(last.id) !== undefined)
-  // A new key re-pins the list to its newest row (after a send, or on opening).
-  rows.push({ type: 'live', key: `live${anchor}`, data: { tick, folded } })
-  return { rows, ids }
-}
+const NO_QUEUE: readonly QueuedMessage[] = []
 
 function ItemCell({ item, turn, extra }: { item: Item; turn: TurnEnd | undefined; extra: RowExtra | undefined }) {
   const t = useTheme()
@@ -427,14 +374,27 @@ export function ChatScreen() {
     shownIds.current = null
     landed.clear()
   }, [sessionKey, landed])
+  const rowsCache = useMemo(() => new RowsCache(), [source])
   useEffect(() => {
     if (!items) return
-    const { rows, ids } = rowsFor(items, view?.queued.messages ?? [], view?.running ?? false, view?.kenRunning ?? false, liveTick, anchorTick)
+    const built = rowsCache.update(items, view?.queued.messages ?? NO_QUEUE, view?.running ?? false, view?.kenRunning ?? false, liveTick, anchorTick)
+    // Only a reply still being written changed: the rows are the same as last time.
+    if (!built) return
+    const { rows, ids, withheld } = built
+    let warm = WARM_NEWEST
+    for (let i = items.length - 1; i >= 0 && warm > 0; i--) {
+      const item = items[i]!
+      if (item.kind !== 'assistant' || item.live === true || withheld.has(item.id)) continue
+      warm--
+      if (warmed.has(item)) continue
+      warmed.add(item)
+      warmReply(item)
+    }
     const now = Date.now()
     for (const id of arrivals(shownIds.current, ids)) landed.set(id, now)
     shownIds.current = ids
     source.replaceData(rows)
-  }, [source, items, view?.queued.messages, view?.running, view?.kenRunning, liveTick, anchorTick, landed])
+  }, [source, rowsCache, items, view?.queued.messages, view?.running, view?.kenRunning, liveTick, anchorTick, landed])
   // Sending (or opening) pins the transcript to its newest row again.
   useEffect(() => setAnchorTick((n) => n + 1), [userCount, sessionKey])
 

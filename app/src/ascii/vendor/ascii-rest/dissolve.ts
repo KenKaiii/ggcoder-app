@@ -207,13 +207,18 @@ export function dissolveIntro({
 
 const ease = (x: number): number => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 
-// Distance from (x, y) to the segment a-b, less the stroke's radius.
-function seg(x: number, y: number, ax: number, ay: number, bx: number, by: number): number {
+// Whether (x, y) is on the stroke a-b: its distance to the segment, less the stroke's radius, is <= 0.
+function onSeg(x: number, y: number, ax: number, ay: number, bx: number, by: number): boolean {
   const dx = bx - ax;
   const dy = by - ay;
   const l = dx * dx + dy * dy;
   const k = l ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l)) : 0;
-  return Math.hypot(x - ax - k * dx, y - ay - k * dy) - (dx && dy ? RD : R);
+  const ex = x - ax - k * dx;
+  const ey = y - ay - k * dy;
+  const rad = dx && dy ? RD : R;
+  // GG Coder: clearly outside skips hypot; near the edge, hypot decides as before.
+  if (ex * ex + ey * ey > rad * rad * 1.000001) return false;
+  return Math.hypot(ex, ey) - rad <= 0;
 }
 
 export function dissolve({
@@ -267,16 +272,15 @@ export function dissolve({
             for (let i = 0; i < 3; i++) {
               const gx = lo + (c + (i + 0.5) / 3 - pen) / (2 * unit);
               const gy = (r + (j + 0.5) / 3 - y0) / unit;
-              let d = 9;
-              for (const p of g) {
+              // GG Coder: the first stroke that covers the sample decides it.
+              stroke: for (const p of g) {
                 for (let k = 0; k + 3 < p.length; k += 2) {
-                  d = Math.min(
-                    d,
-                    seg(gx, gy, p[k] ?? 0, p[k + 1] ?? 0, p[k + 2] ?? 0, p[k + 3] ?? 0),
-                  );
+                  if (onSeg(gx, gy, p[k] ?? 0, p[k + 1] ?? 0, p[k + 2] ?? 0, p[k + 3] ?? 0)) {
+                    hit++;
+                    break stroke;
+                  }
                 }
               }
-              if (d <= 0) hit++;
             }
           }
           // GG Coder: a cell the stroke barely grazes would rest as a stray . or ·

@@ -27,6 +27,7 @@ import type {
   PhoneToHostBody,
   PhoneWelcome,
   PlayState,
+  PushEnv,
   RelayToClient,
 } from './protocol'
 
@@ -160,6 +161,10 @@ export class PhoneLink {
   private readonly t: typeof TIMING
   private readonly now: () => number
   private startedAt = 0
+  /** The relay accepted this socket's token: relay-level frames (push registration) may go now. */
+  private relayAuthed = false
+  /** This phone's APNs token for the relay; null withdraws it; undefined: never set. */
+  private pushReg: { apns: string; env: PushEnv } | null | undefined = undefined
 
   constructor(
     private readonly deps: LinkDeps,
@@ -281,6 +286,7 @@ export class PhoneLink {
   private drop(): void {
     const s = this.socket
     this.socket = null
+    this.relayAuthed = false
     this.keys = null
     this.eph = null
     if (s) {
@@ -307,6 +313,7 @@ export class PhoneLink {
 
   private connect(): void {
     this.retryTimer = null
+    this.relayAuthed = false
     if (this.stopped) return
     if (this.status === 'online') this.setStatus('connecting')
     this.socketAt = this.now()
@@ -392,6 +399,10 @@ export class PhoneLink {
     switch (f.t) {
       case 'ready':
       case 'host':
+        if (f.t === 'ready') {
+          this.relayAuthed = true
+          this.sendPush()
+        }
         if (f.t === 'ready' ? f.host : f.up) this.handshake()
         else {
           this.keys = null
@@ -570,6 +581,19 @@ export class PhoneLink {
       default:
         return
     }
+  }
+
+  private sendPush(): void {
+    // A pairing token is spent in moments: the device token registers once it's in use.
+    if (!this.relayAuthed || this.mode.kind !== 'resume' || this.pushReg === undefined) return
+    this.raw(this.pushReg ? { t: 'push', apns: this.pushReg.apns, env: this.pushReg.env } : { t: 'push', apns: null })
+  }
+
+  /** Hands the relay this phone's APNs token (null withdraws it), now and after every reconnect. */
+  setPush(reg: { apns: string; env: PushEnv } | null): void {
+    const same = reg === this.pushReg || (reg && this.pushReg && reg.apns === this.pushReg.apns && reg.env === this.pushReg.env)
+    this.pushReg = reg
+    if (!same) this.sendPush()
   }
 
   // ── public calls ──

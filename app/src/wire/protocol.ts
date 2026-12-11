@@ -24,7 +24,7 @@ export interface PhoneChunkFrame {
   s: string
 }
 
-export type RelayErrorCode = 'bad_frame' | 'unauthorized' | 'too_large' | 'host_replaced' | 'no_host' | 'kicked'
+export type RelayErrorCode = 'bad_frame' | 'unauthorized' | 'too_large' | 'host_replaced' | 'no_host' | 'kicked' | 'rate_limited'
 
 export type RelayToClient =
   | { t: 'ready'; host: boolean }
@@ -33,7 +33,29 @@ export type RelayToClient =
   | { t: 'error'; code: RelayErrorCode; message: string }
   | { t: 'pong' }
 
-export type ClientToRelay = { t: 'auth'; token: string } | { t: 'msg'; d: PhoneFrame } | { t: 'ping' }
+export type ClientToRelay =
+  | { t: 'auth'; token: string }
+  | { t: 'msg'; d: PhoneFrame }
+  | { t: 'ping' }
+  /** This phone's APNs token, kept by the relay under its token hash; null stops pushes. */
+  | { t: 'push'; apns: string; env: PushEnv }
+  | { t: 'push'; apns: null }
+
+export type PushEnv = 'sandbox' | 'production'
+
+/** Which pushes this phone wants (POST /phone/push), applied on the computer. */
+export interface PhonePushPrefs {
+  enabled: boolean
+  done: boolean
+  ask: boolean
+  sound: boolean
+}
+
+/** POST /phone/push: the push key (32 bytes, base64url) and prefs; `key: null` turns pushes off. */
+export interface PhonePushRequest {
+  key: string | null
+  prefs: PhonePushPrefs
+}
 
 export type PhoneOpen = { t: 'pair'; proof: string; name: string; platform: string } | { t: 'resume' }
 

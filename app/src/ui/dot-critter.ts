@@ -592,15 +592,23 @@ export function dotFrame(c: PlayCritter, size: number, st: CritterMood, t: numbe
   const sdx = Math.round(e.dx / CELL)
   const sdy = Math.round(e.dy / CELL)
   const lit = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < GRID && y < GRID && S[y * GRID + x] === 1
+  const r0 = eyes.row + sdy
+  // Each eye row's first column, per eye: glancing aside never cuts the eye into the outline.
+  const eyeCols: number[] = []
+  if (open)
+    for (let gy = Math.max(r0, 0); gy < r0 + eyes.h; gy++)
+      for (const base of [eyes.left, eyes.left + eyes.w + eyes.gap]) {
+        let c0 = base + sdx
+        while (c0 > base && !lit(c0 + eyes.w, gy)) c0--
+        while (c0 < base && !lit(c0 - 1, gy)) c0++
+        eyeCols.push(c0)
+      }
   /** 0: not an eye; 1: the eye's dark; 2: its catchlight, top left. */
   const eyeCell = (gx: number, gy: number): 0 | 1 | 2 => {
-    const r0 = eyes.row + sdy
     if (gy < r0 || gy >= r0 + eyes.h) return 0
-    for (const base of [eyes.left, eyes.left + eyes.w + eyes.gap]) {
-      // Glancing aside never cuts the eye into the outline.
-      let c0 = base + sdx
-      while (c0 > base && !lit(c0 + eyes.w, gy)) c0--
-      while (c0 < base && !lit(c0 - 1, gy)) c0++
+    const row = (gy - Math.max(r0, 0)) * 2
+    for (let k = 0; k < 2; k++) {
+      const c0 = eyeCols[row + k]!
       if (gx >= c0 && gx < c0 + eyes.w) {
         if (e.open < 0.5) return gy === r0 + Math.floor(eyes.h / 2) ? 1 : 0
         return gx === c0 && gy === r0 ? 2 : 1
@@ -608,20 +616,16 @@ export function dotFrame(c: PlayCritter, size: number, st: CritterMood, t: numbe
     }
     return 0
   }
-  // Squash and stretch scale from the feet (y 30).
-  const place = (u: number, v: number, part: number): [number, number] => {
-    const x = 16 + (u - 16) * P.sx
-    if (part === PART.footL) return [x, v + P.footL]
-    if (part === PART.footR) return [x, v + P.footR]
-    return [x + P.shift, 30 + (v - 30) * P.sy + P.lift + (part === PART.ears ? P.ears : 0)]
-  }
   const out: Dot[] = []
   for (let gy = 0; gy < GRID; gy++)
     for (let gx = 0; gx < GRID; gx++) {
-      if (!lit(gx, gy)) continue
+      if (S[gy * GRID + gx] !== 1) continue
       const u0 = (gx + 0.5) * CELL
       const v0 = (gy + 0.5) * CELL
-      const [u, v] = place(u0, v0, Pm[gy * GRID + gx] ?? PART.body)
+      // Squash and stretch scale from the feet (y 30).
+      const part = Pm[gy * GRID + gx] ?? PART.body
+      const u = 16 + (u0 - 16) * P.sx + (part === PART.footL || part === PART.footR ? 0 : P.shift)
+      const v = part === PART.footL ? v0 + P.footL : part === PART.footR ? v0 + P.footR : 30 + (v0 - 30) * P.sy + P.lift + (part === PART.ears ? P.ears : 0)
       const eye = open ? eyeCell(gx, gy) : 0
       // A catchlight makes the eye look back at you, not a hole cut through.
       if (eye === 2 && bead) out.push({ x: u, y: v, r: rad * 0.62, tone: 1.7 })
@@ -641,7 +645,10 @@ export function dotFrame(c: PlayCritter, size: number, st: CritterMood, t: numbe
 
 /** A tint (#rrggbb) at a tone, as 0xRRGGBB: brightness as colour, not transparency (drawDots tone). */
 export function toneColor(hex: string, I: number): number {
-  const n = parseInt(hex.slice(1, 7), 16)
+  return toneRgb(parseInt(hex.slice(1, 7), 16), I)
+}
+
+function toneRgb(n: number, I: number): number {
   const k = I <= 1 ? I : 1
   const w = I > 1 ? Math.min(0.55, (I - 1) * 1.4) : 0
   const ch = (v: number): number => Math.round(v * k + (255 - v * k) * w)
@@ -675,8 +682,9 @@ export function placeDots(dots: readonly Dot[], size: number, tint: string, ox =
   const k = size / Math.max(FACE_VIEW.w, FACE_VIEW.h)
   const x0 = ox + (size - FACE_VIEW.w * k) / 2 - FACE_VIEW.x * k
   const y0 = oy + (size - FACE_VIEW.h * k) / 2 - FACE_VIEW.y * k
+  const rgb = parseInt(tint.slice(1, 7), 16)
   const out: number[] = []
-  for (const d of dots) out.push(x0 + d.x * k, y0 + d.y * k, d.r * k, toneColor(tint, d.tone))
+  for (const d of dots) out.push(x0 + d.x * k, y0 + d.y * k, d.r * k, toneRgb(rgb, d.tone))
   return out
 }
 

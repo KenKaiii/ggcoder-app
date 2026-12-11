@@ -1,10 +1,11 @@
 // The app's door to GGPlatform (Modules/GGPlatform): secure random bytes,
-// the Keychain, ggcoder:// links, the QR scanner, camera access, pickers, haptics, clipboard, recordings.
+// the Keychain, ggcoder:// links, the QR scanner, camera access, pickers, haptics, clipboard, recordings,
+// push notifications and GG's sounds.
 import { Linking } from 'nitro-ui-core'
-import { Clipboard, DeepLinks, Haptics, Keychain, Permissions, Picker, Player, Scanner, SecureRandom, Viewer } from 'app-ggplatform'
-import type { HapticKind, PermissionState, PickedFile } from 'app-ggplatform'
+import { Clipboard, DeepLinks, Haptics, Keychain, Notifications, Permissions, Picker, Player, Scanner, SecureRandom, Sounds, Viewer } from 'app-ggplatform'
+import type { HapticKind, PermissionState, PickedFile, PushEnv, SoundKind } from 'app-ggplatform'
 
-export type { HapticKind, PermissionState, PickedFile }
+export type { HapticKind, PermissionState, PickedFile, PushEnv, SoundKind }
 
 export function randomBytes(count: number): Uint8Array {
   return new Uint8Array(SecureRandom.bytes(count))
@@ -42,6 +43,37 @@ export const pickFiles = (limit: number, maxBytes: number): Promise<PickedFile[]
 
 export function haptic(kind: HapticKind): void {
   Haptics.play(kind)
+}
+
+/** One of GG's sounds; silent with the ring switch off. */
+export function playSound(kind: SoundKind): void {
+  Sounds.play(kind)
+}
+
+/** Push notifications: permission, the APNs token, taps, and the key the notification extension opens pushes with. */
+export const notifications = {
+  status: (): Promise<PermissionState> => Notifications.status(),
+  request: (): Promise<PermissionState> => Notifications.request(),
+  register: (): void => Notifications.registerForPush(),
+  unregister: (): void => Notifications.unregisterForPush(),
+  environment: (): PushEnv => Notifications.environment(),
+  /** The token now, then each new one; returns an unsubscribe. */
+  onToken(listener: (token: string) => void): () => void {
+    const id = Notifications.addTokenListener(listener)
+    const now = Notifications.token()
+    if (now) listener(now)
+    return () => Notifications.removeTokenListener(id)
+  },
+  /** A tap the app was launched from, then every tap; JSON `{gg?, sealed?}`. Returns an unsubscribe. */
+  onTap(listener: (payload: string) => void): () => void {
+    const id = Notifications.addTapListener(listener)
+    const pending = Notifications.takePendingTap()
+    if (pending) listener(pending)
+    return () => Notifications.removeTapListener(id)
+  },
+  pushKey: (): string | undefined => Notifications.pushKey(),
+  setPushKey: (key: string): void => Notifications.setPushKey(key),
+  clearPushKey: (): void => Notifications.clearPushKey(),
 }
 
 export const clipboard = {

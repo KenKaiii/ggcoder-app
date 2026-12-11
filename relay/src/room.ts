@@ -1,8 +1,12 @@
+import type { ApnsResult, PushMessage, PushTarget } from "./apns";
 import {
   AUTH_DEADLINE_MS,
   CLOSE,
+  MAX_COLLAPSE_CHARS,
   MAX_FRAME_BYTES,
   MAX_GRANTS,
+  MAX_SEALED_CHARS,
+  PUSHES_PER_HOUR,
   type ClientToRelay,
   type HostToRelay,
   type RelayErrorCode,
@@ -30,11 +34,22 @@ export interface Sock {
   setAttachment(a: Attachment): void;
 }
 
+/** Device tokens by relay-token hash, and this hour's push count. */
+export interface PushState {
+  targets: Record<string, PushTarget>;
+  window: { start: number; count: number };
+}
+
 export interface RoomDeps {
   room: string;
   sockets(): Sock[];
   loadGrants(): Promise<RelayTokenGrant[]>;
   saveGrants(grants: RelayTokenGrant[]): Promise<void>;
+  loadPush(): Promise<PushState>;
+  savePush(state: PushState): Promise<void>;
+  /** Null when APNs isn't configured on this relay. */
+  sendPush: ((target: PushTarget, msg: PushMessage) => Promise<ApnsResult>) | null;
+  log?(message: string): void;
   scheduleSweep(at: number): void;
   now(): number;
   randomId(): string;
@@ -43,6 +58,9 @@ export interface RoomDeps {
 }
 
 const enc = new TextEncoder();
+const HOUR_MS = 3_600_000;
+const B64URL_RE = /^[A-Za-z0-9_-]+$/;
+const APNS_TOKEN_RE = /^[0-9a-f]{64,200}$/;
 
 export function b64urlDecode(s: string): Uint8Array | null {
   if (!/^[A-Za-z0-9_-]*$/.test(s)) return null;
@@ -161,6 +179,7 @@ export class RelayRoom {
         await this.deps.saveGrants(grants);
         // Revoked tokens lose their open links at once.
         const live = new Set(grants.map((g) => g.hash));
+        await this.forgetPushes((h) => !live.has(h));
         for (const c of this.authed("client")) {
           const h = c.attachment().tokenHash;
           if (!h || !live.has(h)) this.drop(c, CLOSE.revoked, "access revoked");
@@ -178,9 +197,48 @@ export class RelayRoom {
         if (target) this.drop(target, CLOSE.kicked, "disconnected by the computer");
         return;
       }
+      case "push":
+        return this.push(sock, frame);
       default:
         return this.fail(sock, "bad_frame", "unknown frame");
     }
+  }
+
+  private async forgetPushes(gone: (hash: string) => boolean): Promise<void> {
+    const state = await this.deps.loadPush();
+    const kept = Object.fromEntries(Object.entries(state.targets).filter(([h]) => !gone(h)));
+    if (Object.keys(kept).length === Object.keys(state.targets).length) return;
+    await this.deps.savePush({ ...state, targets: kept });
+  }
+
+  /** The host asks for a push to one of its phones; it addresses it by token hash, never by device token. */
+  private async push(sock: Sock, frame: Extract<HostToRelay, { t: "push" }>): Promise<void> {
+    const { to, sealed, sound, collapse } = frame;
+    if (typeof to !== "string" || !/^[0-9a-f]{64}$/.test(to)) return this.fail(sock, "bad_frame", "push needs a token hash");
+    if (typeof sealed !== "string" || !B64URL_RE.test(sealed) || sealed.length > MAX_SEALED_CHARS) {
+      return this.fail(sock, "bad_frame", `sealed must be base64url of at most ${MAX_SEALED_CHARS} chars`);
+    }
+    if (sound !== null && sound !== "done" && sound !== "ask") return this.fail(sock, "bad_frame", "unknown sound");
+    if (collapse !== undefined && (typeof collapse !== "string" || !B64URL_RE.test(collapse) || collapse.length > MAX_COLLAPSE_CHARS)) {
+      return this.fail(sock, "bad_frame", "bad collapse id");
+    }
+    const now = this.deps.now();
+    const granted = (await this.deps.loadGrants()).some(
+      (g) => g.hash === to && (g.expiresAt === undefined || g.expiresAt > now),
+    );
+    const state = await this.deps.loadPush();
+    const target = state.targets[to];
+    if (!granted || !target || !this.deps.sendPush) {
+      this.deps.log?.(`push dropped: ${!granted ? "no grant" : !target ? "no device registered" : "apns not configured"}`);
+      return;
+    }
+    const window = now - state.window.start >= HOUR_MS ? { start: now, count: 0 } : state.window;
+    if (window.count >= PUSHES_PER_HOUR) return this.fail(sock, "rate_limited", "too many pushes this hour");
+    await this.deps.savePush({ ...state, window: { ...window, count: window.count + 1 } });
+    const result = await this.deps.sendPush(target, { sealed, sound, ...(collapse ? { collapse } : {}) });
+    if (result === "dead") await this.forgetPushes((h) => h === to);
+    else if (result !== "ok") this.deps.log?.(`apns ${result}`);
+    else this.deps.log?.(`push sent (${target.env})`);
   }
 
   private async fromClient(sock: Sock, att: Attachment, frame: ClientToRelay): Promise<void> {
@@ -200,10 +258,31 @@ export class RelayRoom {
       if (host) this.send(host, { t: "join", c: att.id });
       return;
     }
+    if (frame.t === "push") return this.registerPush(sock, att, frame);
     if (frame.t !== "msg") return this.fail(sock, "bad_frame", "unknown frame");
     const host = this.host();
     if (!host) return this.fail(sock, "no_host", "the computer is offline");
     this.send(host, { t: "from", c: att.id, d: frame.d });
+  }
+
+  /** A phone hands over (or withdraws) its APNs token, filed under the token hash it authed with. */
+  private async registerPush(sock: Sock, att: Attachment, frame: Extract<ClientToRelay, { t: "push" }>): Promise<void> {
+    const hash = att.tokenHash;
+    if (!hash) return;
+    if (frame.apns === null) return this.forgetPushes((h) => h === hash);
+    const apns = typeof frame.apns === "string" ? frame.apns.toLowerCase() : "";
+    if (!APNS_TOKEN_RE.test(apns) || (frame.env !== "sandbox" && frame.env !== "production")) {
+      return this.fail(sock, "bad_frame", "bad push registration");
+    }
+    const state = await this.deps.loadPush();
+    const cur = state.targets[hash];
+    if (cur?.apns === apns && cur.env === frame.env) return;
+    // One device per token hash; a token can't take over another phone's device either.
+    const targets = Object.fromEntries(Object.entries(state.targets).filter(([h, t]) => h !== hash && t.apns !== apns));
+    if (Object.keys(targets).length >= MAX_GRANTS) return this.fail(sock, "bad_frame", "too many push devices");
+    targets[hash] = { apns, env: frame.env };
+    await this.deps.savePush({ ...state, targets });
+    this.deps.log?.(`push device registered (${frame.env})`);
   }
 
   /** Disconnect an authed client, telling the host now: its close event may come late. */

@@ -51,7 +51,7 @@ export interface ChatCardProps {
   head: { icon: IconName; ref: string; sub?: string | undefined; link?: { label: string; spoken?: string; onPress: () => void } | undefined }
   title?: string | undefined
   /** "**State** · detail" on the left; small keys on the right. */
-  foot?: { state: string; detail?: string | undefined; icon?: IconName; tone?: 'error'; actions?: ReactNode } | undefined
+  foot?: { state: string; detail?: string | undefined; icon?: IconName; glyph?: GlyphStatus; tone?: 'error'; actions?: ReactNode } | undefined
   children?: ReactNode
 }
 
@@ -77,11 +77,11 @@ export function ChatCard({ label, head, title, foot, children }: ChatCardProps) 
           <>
             <Rule />
             <View layout={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: t.space.sm, paddingLeft: PAD, paddingRight: t.space.sm, minHeight: 44 }}>
-              <View layout={{ flexDirection: 'row', alignItems: 'center', gap: foot.icon ? 6 : 0, flexShrink: 1, paddingVertical: t.space.sm }}>
-                {foot.icon ? <Icon name={foot.icon} size={14} tone="textSecondary" /> : null}
+              <View layout={{ flexDirection: 'row', alignItems: 'center', gap: foot.icon || foot.glyph ? 6 : 0, flexShrink: 1, paddingVertical: t.space.sm }}>
+                {foot.glyph ? <Glyph status={foot.glyph} size={14} /> : foot.icon ? <Icon name={foot.icon} size={14} tone="textSecondary" /> : null}
                 <Txt variant="meta" tone={foot.tone ?? 'textSecondary'} fontWeight="semibold">{foot.state}</Txt>
                 {/* ui-design: keep middot-join — the desktop's chat-card foot, "<b>State</b> · detail" (PrCard, ProofCard) */}
-                {foot.detail ? <Txt variant="meta" tone="textMuted" layout={{ flexShrink: 1 }}>{` · ${foot.detail}`}</Txt> : null}
+                {foot.detail ? <Txt variant="meta" tone="textMuted" numberOfLines={1} layout={{ flexShrink: 1 }}>{` · ${foot.detail}`}</Txt> : null}
               </View>
               {foot.actions ? <View layout={{ flexDirection: 'row', gap: t.space.sm, marginLeft: 'auto' }}>{foot.actions}</View> : null}
             </View>

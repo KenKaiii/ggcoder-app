@@ -217,9 +217,20 @@ function numberLists(blocks: Block[]): Block[] {
 }
 
 /** `@name` as a whole word: not part of a path, address or package (`a@b.com`, `@scope/pkg`). */
-const MENTION_RE = /^@(\p{L}[\p{L}\p{N}_-]*[\p{L}\p{N}_]|\p{L})(?![\p{L}\p{N}_@/-]|\.[\p{L}\p{N}_])/u
+const MENTION_RE = /@(\p{L}[\p{L}\p{N}_-]*[\p{L}\p{N}_]|\p{L})(?![\p{L}\p{N}_@/-]|\.[\p{L}\p{N}_])/uy
 
-const URL_RE = /^(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"\]])/
+const URL_RE = /(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"\]])/y
+const INLINE_IMAGE = /!\[([^\]\n]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/y
+const INLINE_LINK = /\[([^\]\n]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/y
+const AUTOLINK = /<(https?:\/\/[^>\s]+)>/y
+/** Characters that can start inline markup; a run of anything else is plain text. */
+const SPECIAL = new Set(['\\', '$', '`', '!', '[', '<', '@', 'h', '*', '_', '~'])
+/** `h` only matters where a bare URL could start: at the start, or after a space or `(`. */
+const startsMarkup = (src: string, i: number): boolean => {
+  const ch = src[i]!
+  if (ch === 'h') return i === 0 || /[\s(]/.test(src[i - 1]!)
+  return SPECIAL.has(ch)
+}
 
 /** Inline markdown to runs; unmatched markers stay as literal text. */
 export function parseInline(src: string): Run[] {
@@ -242,6 +253,11 @@ export function parseInline(src: string): Run[] {
     emit(buf)
     buf = ''
   }
+  /** A sticky pattern's match starting exactly at `i`. */
+  const at = (re: RegExp, i: number): RegExpExecArray | null => {
+    re.lastIndex = i
+    return re.exec(src)
+  }
   // Which emphasis markers have a partner later, so a lone `*` stays literal.
   const closes = (marker: string, from: number) => src.indexOf(marker, from) !== -1
 
@@ -254,7 +270,14 @@ export function parseInline(src: string): Run[] {
 
   for (let i = 0; i < src.length; ) {
     const ch = src[i]!
-    const rest = src.slice(i)
+    // Plain text up to the next character that could start markup: copied in one go.
+    if (!startsMarkup(src, i)) {
+      let j = i + 1
+      while (j < src.length && !startsMarkup(src, j)) j++
+      buf += src.slice(i, j)
+      i = j
+      continue
+    }
     if (ch === '\\' && (src[i + 1] === '(' || src[i + 1] === '[')) {
       const close = src[i + 1] === '(' ? '\\)' : '\\]'
       const end = mathClose(src, i + 2, close)
@@ -291,7 +314,9 @@ export function parseInline(src: string): Run[] {
       continue
     }
     if (ch === '`') {
-      const ticks = /^`+/.exec(rest)![0]
+      let n = i + 1
+      while (src[n] === '`') n++
+      const ticks = src.slice(i, n)
       const end = src.indexOf(ticks, i + ticks.length)
       if (end !== -1) {
         flushBuf()
@@ -300,9 +325,9 @@ export function parseInline(src: string): Run[] {
         continue
       }
     }
-    if (ch === '!' && rest[1] === '[') {
+    if (ch === '!' && src[i + 1] === '[') {
       // An image inside a list item or quote: a link to it, named by its alt text.
-      const m = /^!\[([^\]\n]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/.exec(rest)
+      const m = at(INLINE_IMAGE, i)
       if (m) {
         flushBuf()
         emit(m[1]!.trim() || 'image', { link: m[2]! })
@@ -311,7 +336,7 @@ export function parseInline(src: string): Run[] {
       }
     }
     if (ch === '[') {
-      const m = /^\[([^\]\n]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/.exec(rest)
+      const m = at(INLINE_LINK, i)
       if (m) {
         flushBuf()
         for (const r of parseInline(m[1]!)) emit(r.text, { link: m[2]!, ...(r.code ? { code: true } : {}) })
@@ -320,7 +345,7 @@ export function parseInline(src: string): Run[] {
       }
     }
     if (ch === '<') {
-      const m = /^<(https?:\/\/[^>\s]+)>/.exec(rest)
+      const m = at(AUTOLINK, i)
       if (m) {
         flushBuf()
         emit(m[1]!, { link: m[1]! })
@@ -330,7 +355,7 @@ export function parseInline(src: string): Run[] {
     }
     // At the start, after a space, or just inside emphasis (`**@Pip**`).
     if (ch === '@' && (i === 0 || /\s/.test(src[i - 1]!) || (buf === '' && /[*_~]/.test(src[i - 1]!)))) {
-      const m = MENTION_RE.exec(rest)
+      const m = at(MENTION_RE, i)
       if (m) {
         flushBuf()
         emit(m[0], { mention: m[1]! })
@@ -339,7 +364,7 @@ export function parseInline(src: string): Run[] {
       }
     }
     if (ch === 'h' && (i === 0 || /[\s(]/.test(src[i - 1]!))) {
-      const m = URL_RE.exec(rest)
+      const m = at(URL_RE, i)
       if (m) {
         flushBuf()
         emit(m[1]!, { link: m[1]! })
@@ -347,8 +372,8 @@ export function parseInline(src: string): Run[] {
         continue
       }
     }
-    if (rest.startsWith('**') || rest.startsWith('__')) {
-      const marker = rest.slice(0, 2)
+    if (src.startsWith('**', i) || src.startsWith('__', i)) {
+      const marker = src.slice(i, i + 2)
       if (style.bold || closes(marker, i + 2)) {
         flushBuf()
         style.bold = !style.bold
@@ -356,7 +381,7 @@ export function parseInline(src: string): Run[] {
         continue
       }
     }
-    if (rest.startsWith('~~') && (style.strike || closes('~~', i + 2))) {
+    if (src.startsWith('~~', i) && (style.strike || closes('~~', i + 2))) {
       flushBuf()
       style.strike = !style.strike
       i += 2

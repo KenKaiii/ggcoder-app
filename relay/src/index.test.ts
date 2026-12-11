@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { parseRoute } from "./route";
 import { CLOSE, type RelayTokenGrant } from "./protocol";
-import { RelayRoom, hostChallengeMessage, type Attachment, type Sock } from "./room";
+import { RelayRoom, hostChallengeMessage, type Attachment, type PushState, type Sock } from "./room";
+import { Apns, apnsBody, classify, providerToken, type ApnsResult, type PushMessage, type PushTarget } from "./apns";
 
 const enc = new TextEncoder();
 const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -39,6 +40,9 @@ class FakeSock implements Sock {
 class World {
   socks = new Set<FakeSock>();
   grants: RelayTokenGrant[] = [];
+  push: PushState = { targets: {}, window: { start: 0, count: 0 } };
+  pushed: { target: PushTarget; msg: PushMessage }[] = [];
+  apnsResult: ApnsResult = "ok";
   now = 1_000_000;
   sweepAt: number | null = null;
   seq = 0;
@@ -50,6 +54,14 @@ class World {
       loadGrants: async () => this.grants,
       saveGrants: async (g) => {
         this.grants = g;
+      },
+      loadPush: async () => this.push,
+      savePush: async (p) => {
+        this.push = p;
+      },
+      sendPush: async (target, msg) => {
+        this.pushed.push({ target, msg });
+        return this.apnsResult;
       },
       scheduleSweep: (at) => {
         this.sweepAt = at;
@@ -258,3 +270,170 @@ describe("keep-alive", () => {
     expect(c.closed).toBeNull();
   });
 });
+
+describe("push", () => {
+  const DEVICE = "ab".repeat(32);
+  const sealed = "c2VhbGVk";
+
+  async function paired(token = "t") {
+    const h = await authedHost(w, k);
+    await w.send(h, { t: "tokens", grants: [{ hash: await sha256Hex(token) }] });
+    const c = w.connect("client");
+    await w.send(c, { t: "auth", token });
+    return { h, c, hash: await sha256Hex(token) };
+  }
+
+  test("a phone's device token is filed under its token hash and the host pushes by hash", async () => {
+    const { h, c, hash } = await paired();
+    await w.send(c, { t: "push", apns: DEVICE.toUpperCase(), env: "sandbox" });
+    expect(w.push.targets).toEqual({ [hash]: { apns: DEVICE, env: "sandbox" } });
+    await w.send(h, { t: "push", to: hash, sealed, sound: "done", collapse: "s1" });
+    expect(w.pushed).toEqual([{ target: { apns: DEVICE, env: "sandbox" }, msg: { sealed, sound: "done", collapse: "s1" } }]);
+    expect(h.sent.some((f) => f.t === "error")).toBe(false);
+  });
+
+  test("the host never needs the device token, and can't push to a hash it didn't grant", async () => {
+    const { h, c } = await paired();
+    await w.send(c, { t: "push", apns: DEVICE, env: "production" });
+    await w.send(h, { t: "push", to: "f".repeat(64), sealed, sound: null });
+    expect(w.pushed).toEqual([]);
+  });
+
+  test("unpairing (grants change) and APNs saying the token is dead both forget the device", async () => {
+    const { h, c, hash } = await paired();
+    await w.send(c, { t: "push", apns: DEVICE, env: "sandbox" });
+    w.apnsResult = "dead";
+    await w.send(h, { t: "push", to: hash, sealed, sound: null });
+    expect(w.push.targets).toEqual({});
+    const again = await paired("u");
+    await w.send(again.c, { t: "push", apns: DEVICE, env: "sandbox" });
+    await w.send(again.h, { t: "tokens", grants: [] });
+    expect(w.push.targets).toEqual({});
+  });
+
+  test("a phone can stop pushes, and bad registrations are refused", async () => {
+    const { c, hash } = await paired();
+    await w.send(c, { t: "push", apns: "not-hex", env: "sandbox" });
+    expect(c.last()).toMatchObject({ t: "error", code: "bad_frame" });
+    await w.send(c, { t: "push", apns: DEVICE, env: "staging" });
+    expect(w.push.targets).toEqual({});
+    await w.send(c, { t: "push", apns: DEVICE, env: "sandbox" });
+    expect(w.push.targets[hash]).toBeDefined();
+    await w.send(c, { t: "push", apns: null });
+    expect(w.push.targets).toEqual({});
+    expect(c.closed).toBeNull();
+  });
+
+  test("an unauthenticated phone can't register", async () => {
+    const c = w.connect("client");
+    await w.send(c, { t: "push", apns: DEVICE, env: "sandbox" });
+    expect(c.closed?.code).toBe(CLOSE.unauthorized);
+    expect(w.push.targets).toEqual({});
+  });
+
+  test("oversized or malformed pushes are refused", async () => {
+    const { h, c, hash } = await paired();
+    await w.send(c, { t: "push", apns: DEVICE, env: "sandbox" });
+    await w.send(h, { t: "push", to: hash, sealed: "a".repeat(3001), sound: null });
+    expect(h.last()).toMatchObject({ t: "error", code: "bad_frame" });
+    await w.send(h, { t: "push", to: hash, sealed: "not base64!", sound: null });
+    await w.send(h, { t: "push", to: hash, sealed, sound: "siren" });
+    await w.send(h, { t: "push", to: hash, sealed, sound: null, collapse: "x".repeat(65) });
+    expect(w.pushed).toEqual([]);
+  });
+
+  test("a room sends at most 120 pushes an hour", async () => {
+    const { h, c, hash } = await paired();
+    await w.send(c, { t: "push", apns: DEVICE, env: "sandbox" });
+    for (let i = 0; i < 121; i++) await w.send(h, { t: "push", to: hash, sealed, sound: null });
+    expect(w.pushed.length).toBe(120);
+    expect(h.last()).toMatchObject({ t: "error", code: "rate_limited" });
+    w.now += 3_600_000;
+    await w.send(h, { t: "push", to: hash, sealed, sound: null });
+    expect(w.pushed.length).toBe(121);
+  });
+});
+
+describe("apns", () => {
+  async function p8() {
+    const kp = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
+    const der = Buffer.from((await crypto.subtle.exportKey("pkcs8", kp.privateKey)) as ArrayBuffer).toString("base64");
+    return { pem: `-----BEGIN PRIVATE KEY-----\n${der.match(/.{1,64}/g)!.join("\n")}\n-----END PRIVATE KEY-----\n`, pub: kp.publicKey };
+  }
+
+  test("the provider token is an ES256 JWT Apple can verify", async () => {
+    const { pem, pub } = await p8();
+    const jwt = await providerToken({ teamId: "TEAM", keyId: "KEY", privateKey: pem, topic: "x" }, 1_700_000_000);
+    const [head, claims, sig] = jwt.split(".");
+    expect(JSON.parse(Buffer.from(head!, "base64url").toString())).toEqual({ alg: "ES256", kid: "KEY" });
+    expect(JSON.parse(Buffer.from(claims!, "base64url").toString())).toEqual({ iss: "TEAM", iat: 1_700_000_000 });
+    const ok = await crypto.subtle.verify(
+      { name: "ECDSA", hash: "SHA-256" },
+      pub,
+      Buffer.from(sig!, "base64url"),
+      enc.encode(`${head}.${claims}`),
+    );
+    expect(ok).toBe(true);
+  });
+
+  test("the payload is generic text plus the sealed blob, sound and thread", () => {
+    expect(JSON.parse(apnsBody({ sealed: "abc", sound: "ask", collapse: "s1" }))).toEqual({
+      aps: {
+        alert: { title: "GG Coder", body: "Open GG Coder to see what's new." },
+        "mutable-content": 1,
+        sound: "gg-ask.caf",
+        "thread-id": "s1",
+      },
+      sealed: "abc",
+    });
+    expect(JSON.parse(apnsBody({ sealed: "abc", sound: null })).aps.sound).toBeUndefined();
+  });
+
+  test("errors are sorted the way the room acts on them", () => {
+    expect(classify(200, undefined)).toBe("ok");
+    expect(classify(410, "Unregistered")).toBe("dead");
+    expect(classify(400, "BadDeviceToken")).toBe("dead");
+    expect(classify(400, "BadCollapseId")).toBe("error");
+    expect(classify(403, "InvalidProviderToken")).toBe("auth");
+    expect(classify(413, "PayloadTooLarge")).toBe("too_big");
+    expect(classify(429, "TooManyRequests")).toBe("rate");
+    expect(classify(503, undefined)).toBe("error");
+  });
+
+  test("the default APNs fetch calls the global fetch unbound (Workers throw Illegal invocation otherwise)", async () => {
+    const { pem } = await p8();
+    const real = globalThis.fetch;
+    let self: unknown = "unset";
+    globalThis.fetch = function (this: unknown) {
+      self = this;
+      return Promise.resolve(new Response(null, { status: 200 }));
+    } as unknown as typeof fetch;
+    try {
+      const client = new Apns({ teamId: "T", keyId: "K", privateKey: pem, topic: "com.ggcoder.mobile" });
+      expect(await client.send({ apns: "a".repeat(64), env: "sandbox" }, { sealed: "x", sound: null })).toBe("ok");
+      expect(self === undefined || self === globalThis).toBe(true);
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+
+  test("send posts to the right host with Apple's headers and reuses its token", async () => {
+    const { pem } = await p8();
+    const calls: { url: string; init: RequestInit }[] = [];
+    const fake = (async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return calls.length === 1 ? new Response(null, { status: 200 }) : Response.json({ reason: "Unregistered" }, { status: 410 });
+    }) as unknown as typeof fetch;
+    const client = new Apns({ teamId: "T", keyId: "K", privateKey: pem, topic: "com.ggcoder.mobile" }, fake, () => 1000);
+    expect(await client.send({ apns: "aa", env: "sandbox" }, { sealed: "s", sound: "done", collapse: "c" })).toBe("ok");
+    expect(await client.send({ apns: "bb", env: "production" }, { sealed: "s", sound: null })).toBe("dead");
+    expect(calls[0]!.url).toBe("https://api.sandbox.push.apple.com/3/device/aa");
+    expect(calls[1]!.url).toBe("https://api.push.apple.com/3/device/bb");
+    const h0 = calls[0]!.init.headers as Record<string, string>;
+    const h1 = calls[1]!.init.headers as Record<string, string>;
+    expect(h0).toMatchObject({ "apns-topic": "com.ggcoder.mobile", "apns-push-type": "alert", "apns-collapse-id": "c" });
+    expect(h1["apns-collapse-id"]).toBeUndefined();
+    expect(h1.authorization).toBe(h0.authorization);
+  });
+});
+

@@ -1,10 +1,28 @@
 import { DurableObject } from "cloudflare:workers";
 import type { RelayTokenGrant } from "./protocol";
 import { parseRoute } from "./route";
-import { RelayRoom, type Attachment, type Sock } from "./room";
+import { Apns } from "./apns";
+import { RelayRoom, type Attachment, type PushState, type Sock } from "./room";
 
 interface Env {
   ROOMS: DurableObjectNamespace<RelayRoomObject>;
+  /** wrangler.toml vars. */
+  APNS_TEAM_ID?: string;
+  APNS_TOPIC?: string;
+  /** Secrets: `wrangler secret put APNS_KEY_ID` / `APNS_PRIVATE_KEY` (the .p8 file's text). */
+  APNS_KEY_ID?: string;
+  APNS_PRIVATE_KEY?: string;
+}
+
+let apns: { key: string; client: Apns } | null = null;
+
+/** One APNs client per isolate, so its provider token is reused; null until the secrets are set. */
+function apnsFor(env: Env): Apns | null {
+  const { APNS_TEAM_ID: teamId, APNS_TOPIC: topic, APNS_KEY_ID: keyId, APNS_PRIVATE_KEY: privateKey } = env;
+  if (!teamId || !topic || !keyId || !privateKey) return null;
+  const key = `${teamId}:${topic}:${keyId}`;
+  if (apns?.key !== key) apns = { key, client: new Apns({ teamId, topic, keyId, privateKey }, undefined, undefined, (m) => console.log(m)) };
+  return apns.client;
 }
 
 function hex(bytes: ArrayBuffer): string {
@@ -33,6 +51,7 @@ const PONG = '{"t":"pong"}';
 
 export class RelayRoomObject extends DurableObject<Env> {
   private grants: RelayTokenGrant[] | null = null;
+  private push: PushState | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -60,6 +79,19 @@ export class RelayRoomObject extends DurableObject<Env> {
         this.grants = grants;
         await this.ctx.storage.put("grants", grants);
       },
+      loadPush: async () => {
+        this.push ??= (await this.ctx.storage.get<PushState>("push")) ?? { targets: {}, window: { start: 0, count: 0 } };
+        return this.push;
+      },
+      savePush: async (state) => {
+        this.push = state;
+        await this.ctx.storage.put("push", state);
+      },
+      sendPush: (() => {
+        const client = apnsFor(this.env);
+        return client ? (target, msg) => client.send(target, msg) : null;
+      })(),
+      log: (m) => console.log(m),
       scheduleSweep: (at) => {
         void this.ctx.storage.getAlarm().then((cur) => {
           if (cur === null || cur > at) return this.ctx.storage.setAlarm(at);
