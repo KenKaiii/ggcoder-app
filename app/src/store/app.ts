@@ -44,6 +44,8 @@ export interface LinkLike {
   readonly reason: string | null
   start(): void
   stop(): void
+  /** The app is back in front: check the link at once. Absent on the demo's pretend computer. */
+  wake?(): void
   onStatus(cb: (s: LinkStatus) => void): () => void
   onLive(cb: (sessions: PhoneLiveSession[]) => void): () => void
   onPlay(cb: (state: PlayState) => void): () => void
@@ -242,6 +244,11 @@ export class AppStore {
       // Offline: the computer still lists the phone until it's unpaired there.
     }
     this.forget(null)
+  }
+
+  /** The app came back to the front: bring the link back now rather than when its timers notice. */
+  wake(): void {
+    this.link?.wake?.()
   }
 
   get connected(): LinkLike {

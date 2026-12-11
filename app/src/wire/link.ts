@@ -70,6 +70,10 @@ export const TIMING = {
   requestMs: 30_000,
   backoffBaseMs: 1000,
   backoffMaxMs: 30_000,
+  /** Back in front, a socket that may still be up gets this long to answer a ping. */
+  wakeProbeMs: 2500,
+  /** Heard nothing for longer than this (a ping and its pong were missed): the app slept and the socket is stale. */
+  wakeQuietMs: 30_000,
   /** How long a pairing phone keeps trying while the computer registers its code. */
   pairGraceMs: 20_000,
 }
@@ -145,6 +149,14 @@ export class PhoneLink {
   private retryTimer: ReturnType<typeof setTimeout> | null = null
   private pingTimer: ReturnType<typeof setInterval> | null = null
   private handshakeTimer: ReturnType<typeof setTimeout> | null = null
+  private probeTimer: ReturnType<typeof setTimeout> | null = null
+  /** When the current socket was made, and whether it has opened. */
+  private socketAt = 0
+  private socketOpen = false
+  /** Relay messages heard so far: a wake probe is answered once this moves. */
+  private heardCount = 0
+  /** The app just came back: the next lost socket retries at once instead of backing off. */
+  private retryNow = false
   private readonly t: typeof TIMING
   private readonly now: () => number
   private startedAt = 0
@@ -218,7 +230,52 @@ export class PhoneLink {
     if (this.retryTimer) clearTimeout(this.retryTimer)
     if (this.pingTimer) clearInterval(this.pingTimer)
     if (this.handshakeTimer) clearTimeout(this.handshakeTimer)
-    this.retryTimer = this.pingTimer = this.handshakeTimer = null
+    if (this.probeTimer) clearTimeout(this.probeTimer)
+    this.retryTimer = this.pingTimer = this.handshakeTimer = this.probeTimer = null
+  }
+
+  /**
+   * The app is back in front. iOS froze it meanwhile, so the socket may be dead without a word and the
+   * retry may have backed off for many seconds: check the link now instead of on the next ping or retry.
+   */
+  wake(): void {
+    if (this.stopped) return
+    this.attempt = 0
+    const s = this.socket
+    if (!s) {
+      this.retryNow = true
+      if (this.retryTimer) clearTimeout(this.retryTimer)
+      this.connect()
+      return
+    }
+    if (this.probeTimer) return
+    const now = this.now()
+    if (!this.socketOpen) {
+      // A connect started moments ago is left to finish; one from before the app slept never will.
+      if (now - this.socketAt < this.t.wakeProbeMs) return
+      return this.reconnectNow('a connect from before the app slept never opened')
+    }
+    if (now - this.lastHeard > this.t.wakeQuietMs) return this.reconnectNow('relay link went quiet while the app slept')
+    this.retryNow = true
+    const heard = this.heardCount
+    this.raw({ t: 'ping' })
+    this.probeTimer = setTimeout(() => {
+      this.probeTimer = null
+      if (this.socket !== s) return
+      if (this.heardCount > heard) {
+        this.retryNow = false
+        return
+      }
+      this.reconnectNow('relay link did not answer after the app woke')
+    }, this.t.wakeProbeMs)
+  }
+
+  private reconnectNow(why: string): void {
+    this.deps.log?.(`${why}; reconnecting`)
+    this.drop()
+    if (this.retryTimer) clearTimeout(this.retryTimer)
+    this.retryNow = true
+    this.connect()
   }
 
   private drop(): void {
@@ -252,18 +309,22 @@ export class PhoneLink {
     this.retryTimer = null
     if (this.stopped) return
     if (this.status === 'online') this.setStatus('connecting')
+    this.socketAt = this.now()
+    this.socketOpen = false
     let socket: LinkSocket | null = null
     const isCurrent = () => socket !== null && this.socket === socket
     try {
       socket = this.deps.socket(this.relayUrl, {
         open: () => {
           if (!isCurrent()) return
+          this.socketOpen = true
           this.lastHeard = this.now()
           this.raw({ t: 'auth', token: this.token })
         },
         message: (text) => {
           if (!isCurrent()) return
           this.lastHeard = this.now()
+          this.heardCount++
           this.onRelay(text)
         },
         closed: () => {
@@ -296,7 +357,8 @@ export class PhoneLink {
     if (this.stopped || this.retryTimer) return
     if (this.status === 'unpaired' || this.status === 'refused') return
     if (this.status === 'online' || this.status === 'connecting') this.setStatus('offline')
-    const wait = backoff(this.attempt++, this.t.backoffBaseMs, this.t.backoffMaxMs, Math.random)
+    const wait = this.retryNow ? 0 : backoff(this.attempt++, this.t.backoffBaseMs, this.t.backoffMaxMs, Math.random)
+    this.retryNow = false
     this.retryTimer = setTimeout(() => this.connect(), wait)
   }
 
@@ -464,6 +526,7 @@ export class PhoneLink {
     }
     this.keys = keys
     this.attempt = 0
+    this.retryNow = false
     this.setStatus('online')
     for (const session of this.subs.keys()) this.post({ t: 'sub', session })
     for (const p of this.pending.values()) {

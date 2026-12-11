@@ -4,7 +4,7 @@ import { PhoneLink, type Credentials, type LinkDeps } from '../wire/link'
 import { AppStore } from './app'
 import { channel } from '../test-support/play-fixtures'
 
-const timing = { backoffBaseMs: 5, backoffMaxMs: 20, handshakeMs: 500, requestMs: 2000 }
+const timing = { backoffBaseMs: 5, backoffMaxMs: 20, handshakeMs: 500, requestMs: 2000, wakeProbeMs: 50 }
 const stores: AppStore[] = []
 afterEach(() => {
   for (const s of stores.splice(0)) void s.unpair().catch(() => {})
@@ -126,6 +126,33 @@ describe('AppStore', () => {
     await until(() => store.getState().sessions[key]!.sessionId === 'sid2')
     expect(opened.at(-1)).toContain('/s/a.jsonl')
     await until(() => pc.received.some((m) => m.t === 'sub' && m.session === 'sid2'))
+  })
+
+  test('coming back to the front replaces a dead socket and fills in the thread without reloading it', async () => {
+    const { store, pc, opened } = await setup()
+    const key = await store.openSession({ sessionPath: '/s/a.jsonl', cwd: '/p' })
+    const s = () => store.getState().sessions[key]!
+    await until(() => s().view.state?.model === 'opus')
+    const items = s().view.items.length
+    expect(items).toBe(2)
+    let fewest = items
+    const off = store.subscribe(() => (fewest = Math.min(fewest, s().view.items.length)))
+    // The app slept: its socket died without a word.
+    const before = pc.clients.length
+    pc.live().at(-1)!.closed = true
+    pc.received.length = 0
+    store.wake()
+    store.wake()
+    await until(() => store.getState().link === 'online' && pc.clients.length === before + 1)
+    await until(() => pc.received.some((m) => m.t === 'sub' && m.session === 'sid1'))
+    await until(() => !s().opening)
+    off()
+    expect(pc.clients.length).toBe(before + 1)
+    expect(store.getState().linkedOnce).toBe(true)
+    expect(opened).toHaveLength(2)
+    expect(pc.received.some((m) => m.t === 'req' && m.path === '/history')).toBe(false)
+    expect(fewest).toBe(items)
+    expect(s().view.items).toHaveLength(items)
   })
 
   test('plan decisions go out as the desktop sends them, and a failure puts the review back', async () => {

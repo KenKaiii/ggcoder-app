@@ -189,3 +189,102 @@ describe('PhoneLink Play', () => {
     expect(methods).toEqual(['PATCH /play/channels/web', 'PUT /play/channels/web/about'])
   })
 })
+
+describe('coming back to the front', () => {
+  // A retry that has backed off this far would keep the phone waiting most of a minute.
+  const slow = { ...timing, backoffBaseMs: 60_000, backoffMaxMs: 60_000, wakeProbeMs: 60 }
+
+  async function resumed(pc: FakeComputer) {
+    const { link: pairing, creds } = await paired(pc)
+    pairing.stop()
+    let skew = 0
+    const link = PhoneLink.resume({ socket: pc.socket, random, timing: slow, now: () => Date.now() + skew }, creds)
+    links.push(link)
+    const statuses: string[] = []
+    link.onStatus((s) => statuses.push(s))
+    link.start()
+    await until(() => link.status === 'online')
+    statuses.length = 0
+    // The pairing link's own sockets don't count: only this link's.
+    const before = pc.clients.length - 1
+    return { link, creds, statuses, sleep: (ms: number) => (skew += ms), sockets: () => pc.clients.length - before }
+  }
+
+  test('a dropped link waiting out its backoff reconnects at once, and only once', async () => {
+    const pc = new FakeComputer()
+    const { link, sockets } = await resumed(pc)
+    const c = pc.live()[0]!
+    c.closed = true
+    c.on.closed()
+    await until(() => link.status === 'offline')
+    await tick(30)
+    expect(link.status).toBe('offline')
+    const started = Date.now()
+    link.wake()
+    link.wake()
+    await until(() => link.status === 'online', 500)
+    expect(Date.now() - started).toBeLessThan(500)
+    expect(sockets()).toBe(2)
+  })
+
+  test('a socket that went quiet while the app slept is replaced straight away', async () => {
+    const pc = new FakeComputer()
+    const { link, sleep, sockets } = await resumed(pc)
+    // Asleep for a minute: the socket died without a word.
+    pc.live()[0]!.closed = true
+    sleep(60_000)
+    link.wake()
+    expect(link.status).toBe('connecting')
+    await until(() => link.status === 'online', 500)
+    expect(sockets()).toBe(2)
+  })
+
+  test('a link that answers its ping is left alone', async () => {
+    const pc = new FakeComputer()
+    const { link, statuses, sockets } = await resumed(pc)
+    link.wake()
+    link.wake()
+    await tick(slow.wakeProbeMs * 3)
+    expect(link.status).toBe('online')
+    expect(statuses).toEqual([])
+    expect(sockets()).toBe(1)
+    expect(await link.request('GET', '/state')).toMatchObject({ status: 200 })
+  })
+
+  test("a link heard from lately but silent now gets a short deadline, then a fresh socket", async () => {
+    const pc = new FakeComputer()
+    const { link, sockets } = await resumed(pc)
+    pc.live()[0]!.closed = true
+    link.wake()
+    await tick(slow.wakeProbeMs / 2)
+    expect(link.status).toBe('online')
+    await until(() => sockets() === 2, 500)
+    await until(() => link.status === 'online', 500)
+    expect(sockets()).toBe(2)
+  })
+
+  test('a socket that closes right after the app wakes retries without backing off', async () => {
+    const pc = new FakeComputer()
+    const { link, sockets } = await resumed(pc)
+    link.wake()
+    const c = pc.live()[0]!
+    c.closed = true
+    c.on.closed()
+    await until(() => link.status === 'online' && sockets() === 2, 500)
+  })
+
+  test('waking while the first connect is still under way leaves it be', async () => {
+    const pc = new FakeComputer()
+    const { link: pairing, creds } = await paired(pc)
+    pairing.stop()
+    const before = pc.clients.length
+    const link = PhoneLink.resume({ socket: pc.socket, random, timing: slow }, creds)
+    links.push(link)
+    link.start()
+    link.wake()
+    await until(() => link.status === 'online')
+    link.wake()
+    await tick(slow.wakeProbeMs * 2)
+    expect(pc.clients.length - before).toBe(1)
+  })
+})
