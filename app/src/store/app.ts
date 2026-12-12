@@ -133,6 +133,7 @@ export class AppStore {
   private listeners = new Set<() => void>()
   private link: LinkLike | null = null
   private linkOff: (() => void)[] = []
+  private opening = new Map<string, Promise<void>>()
   private unsubs = new Map<string, () => void>()
   private readonly now: () => number
   /** On the demo's pretend computer: nothing about it is saved. */
@@ -217,6 +218,10 @@ export class AppStore {
     this.link = link
     this.linkOff = [
       link.onStatus((status) => {
+        // A file can be reopened on the new host; never replay a sent create.
+        if (this.state.link === 'online' && status !== 'online') {
+          for (const key of this.opening.keys()) if (this.state.sessions[key]?.sessionPath) this.opening.delete(key)
+        }
         this.set({ link: status, linkReason: link.reason, machine: link.machine ?? this.state.machine, ...(status === 'online' ? { linkedOnce: true } : {}) })
         if (status === 'unpaired') this.forget(link.reason)
       }),
@@ -250,6 +255,8 @@ export class AppStore {
     this.linkOff = []
     for (const off of this.unsubs.values()) off()
     this.unsubs.clear()
+    this.opening.clear()
+    this.images.clear()
     this.link?.stop()
     this.link = null
   }
@@ -313,18 +320,25 @@ export class AppStore {
     return key
   }
 
-  private async attachSession(key: string, withHistoryLoad: boolean): Promise<void> {
+  private attachSession(key: string, withHistoryLoad: boolean): Promise<void> {
+    const pending = this.opening.get(key)
+    if (pending) return pending
     const s = this.state.sessions[key]
-    if (!s || !this.link) return
-    try {
+    const link = this.link
+    if (!s || !link) return Promise.resolve()
+    const current = (): boolean => this.opening.get(key) === task && this.link === link
+    const task: Promise<void> = Promise.resolve().then(async () => {
+      if (!current()) return
       const body: Record<string, unknown> = { mode: s.mode }
       if (s.cwd) body.cwd = s.cwd
       if (s.sessionPath) body.sessionPath = s.sessionPath
       if (s.chatAgent) body.chatAgent = s.chatAgent
-      const opened = await this.link.call<PhoneOpenSessionResponse>('POST', '/phone/open', { body, timeoutMs: 60_000 })
+      const opened = await link.call<PhoneOpenSessionResponse>('POST', '/phone/open', { body, timeoutMs: 60_000 })
+      if (!current()) return
       let history: HistoryEntry[] | null = null
       if (withHistoryLoad && opened.sessionPath) {
-        const r = await this.link.call<{ history?: HistoryEntry[] }>('GET', '/history', { session: opened.sessionId, timeoutMs: 60_000 })
+        const r = await link.call<{ history?: HistoryEntry[] }>('GET', '/history', { session: opened.sessionId, timeoutMs: 60_000 })
+        if (!current()) return
         history = r.history ?? []
       }
       const changed = this.state.sessions[key]?.sessionId !== opened.sessionId
@@ -337,10 +351,14 @@ export class AppStore {
         error: null,
         view: history ? withHistory({ ...cur.view, sessionId: opened.sessionId }, itemsFromHistory(history)) : { ...cur.view, sessionId: opened.sessionId },
       }))
-      if (changed || !this.unsubs.has(key)) this.listen(key, opened.sessionId)
-    } catch (err) {
-      this.patchSession(key, (cur) => ({ ...cur, opening: false, error: err instanceof Error ? err.message : String(err) }))
-    }
+      if (current() && (changed || !this.unsubs.has(key))) this.listen(key, opened.sessionId)
+    }).catch((err: unknown) => {
+      if (current()) this.patchSession(key, (cur) => ({ ...cur, opening: false, error: err instanceof Error ? err.message : String(err) }))
+    }).finally(() => {
+      if (current()) this.opening.delete(key)
+    })
+    this.opening.set(key, task)
+    return task
   }
 
   private listen(key: string, sessionId: string): void {
@@ -373,7 +391,7 @@ export class AppStore {
       Object.values(this.state.sessions).map((s) => {
         if (!s.sessionPath && !s.sessionId) return Promise.resolve()
         this.patchSession(s.key, (cur) => ({ ...cur, opening: true }))
-        return this.attachSession(s.key, false)
+        return this.attachSession(s.key, !s.sessionId)
       }),
     )
   }
@@ -389,6 +407,7 @@ export class AppStore {
     if (!s) return
     this.unsubs.get(key)?.()
     this.unsubs.delete(key)
+    this.opening.delete(key)
     const { [key]: _gone, ...rest } = this.state.sessions
     this.set({ sessions: rest, currentKey: this.state.currentKey === key ? null : this.state.currentKey })
     if (s.sessionId) await this.link?.call('POST', '/phone/release', { body: { session: s.sessionId } }).catch(() => {})
@@ -430,7 +449,9 @@ export class AppStore {
       (r) => `data:${r.mediaType};base64,${r.data}`,
     )
     // A failed read is tried again next time the image is shown.
-    read.catch(() => this.images.delete(id))
+    read.catch(() => {
+      if (this.images.get(id) === read) this.images.delete(id)
+    })
     this.images.set(id, read)
     if (this.images.size > IMAGES_KEEP) this.images.delete(this.images.keys().next().value!)
     return read

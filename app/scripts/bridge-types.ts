@@ -4,6 +4,7 @@ export interface BridgeHost {
   release(id: string, holder: string): void
   holds(id: string, holder: string): boolean
   live(): unknown[]
+  playState(): Promise<import('../src/wire/protocol').PlayState>
 }
 export declare function startPhoneBridge(opts: {
   file: string

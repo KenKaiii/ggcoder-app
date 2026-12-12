@@ -10,7 +10,7 @@ import { PhoneLink, parsePairing, type SocketFactory } from '../src/wire/link'
 
 const [bridgePath, relay = 'ws://127.0.0.1:8787'] = process.argv.slice(2)
 if (!bridgePath) throw new Error('usage: bun scripts/wire-smoke.ts <bridge.ts> [relay]')
-const { startPhoneBridge } = (await import(bridgePath)) as typeof import('./bridge-types')
+const { startPhoneBridge } = (await import(path.resolve(bridgePath))) as typeof import('./bridge-types')
 
 const ok = (cond: unknown, what: string) => {
   if (!cond) throw new Error(`FAIL: ${what}`)
@@ -55,6 +55,7 @@ const bridge = await startPhoneBridge({
     release: (id, holder) => void held.delete(`${id}|${holder}`),
     holds: (id, holder) => held.has(`${id}|${holder}`),
     live: () => [],
+    playState: async () => ({ channels: [], requests: [] }),
   },
 })
 

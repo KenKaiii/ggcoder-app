@@ -41,8 +41,8 @@ export interface PushState {
 }
 
 export interface RoomDeps {
-  room: string;
-  sockets(): Sock[];
+  roomId(): Promise<string>;
+  sockets(role?: Role): Sock[];
   loadGrants(): Promise<RelayTokenGrant[]>;
   saveGrants(grants: RelayTokenGrant[]): Promise<void>;
   loadPush(): Promise<PushState>;
@@ -96,14 +96,18 @@ export class RelayRoom {
   }
 
   private authed(role: Role): Sock[] {
-    return this.deps.sockets().filter((s) => {
+    return this.deps.sockets(role).filter((s) => {
       const a = s.attachment();
       return a.role === role && a.authed;
     });
   }
 
-  private host(): Sock | undefined {
-    return this.authed("host")[0];
+  private find(role: Role, id?: string): Sock | undefined {
+    // Tags narrow the search, but only the attachment proves authentication.
+    for (const s of this.deps.sockets(role)) {
+      const a = s.attachment();
+      if (a.role === role && a.authed && (id === undefined || a.id === id)) return s;
+    }
   }
 
   /** A socket just connected; nothing is trusted until it authenticates. */
@@ -143,11 +147,12 @@ export class RelayRoom {
       if (!key || key.length !== 32 || !sig || sig.length !== 64 || !att.nonce) {
         return this.fail(sock, "unauthorized", "bad key or signature", CLOSE.unauthorized);
       }
-      const owns = (await this.deps.sha256Hex(key)).slice(0, 32) === this.deps.room;
+      const room = await this.deps.roomId();
+      const owns = (await this.deps.sha256Hex(key)).slice(0, 32) === room;
       const signed =
         owns &&
         (await this.deps
-          .verifyEd25519(key, sig, enc.encode(hostChallengeMessage(this.deps.room, att.nonce)))
+          .verifyEd25519(key, sig, enc.encode(hostChallengeMessage(room, att.nonce)))
           .catch(() => false));
       if (!signed) return this.fail(sock, "unauthorized", "signature rejected", CLOSE.unauthorized);
       const { nonce: _used, ...rest } = att;
@@ -176,7 +181,11 @@ export class RelayRoom {
           }
           grants.push(typeof g.expiresAt === "number" ? { hash: g.hash, expiresAt: g.expiresAt } : { hash: g.hash });
         }
-        await this.deps.saveGrants(grants);
+        const previous = await this.deps.loadGrants();
+        const same = previous.length === grants.length && previous.every((g, i) =>
+          g.hash === grants[i]!.hash && g.expiresAt === grants[i]!.expiresAt,
+        );
+        if (!same) await this.deps.saveGrants(grants);
         // Revoked tokens lose their open links at once.
         const live = new Set(grants.map((g) => g.hash));
         await this.forgetPushes((h) => !live.has(h));
@@ -188,12 +197,13 @@ export class RelayRoom {
       }
       case "to": {
         if (typeof frame.c !== "string") return this.fail(sock, "bad_frame", "missing client id");
-        const target = this.authed("client").find((c) => c.attachment().id === frame.c);
+        const target = this.find("client", frame.c);
         if (target) this.send(target, { t: "msg", d: frame.d });
         return;
       }
       case "kick": {
-        const target = this.authed("client").find((c) => c.attachment().id === frame.c);
+        if (typeof frame.c !== "string") return this.fail(sock, "bad_frame", "missing client id");
+        const target = this.find("client", frame.c);
         if (target) this.drop(target, CLOSE.kicked, "disconnected by the computer");
         return;
       }
@@ -204,9 +214,9 @@ export class RelayRoom {
     }
   }
 
-  private async forgetPushes(gone: (hash: string) => boolean): Promise<void> {
+  private async forgetPushes(gone: (hash: string, target: PushTarget) => boolean): Promise<void> {
     const state = await this.deps.loadPush();
-    const kept = Object.fromEntries(Object.entries(state.targets).filter(([h]) => !gone(h)));
+    const kept = Object.fromEntries(Object.entries(state.targets).filter(([h, target]) => !gone(h, target)));
     if (Object.keys(kept).length === Object.keys(state.targets).length) return;
     await this.deps.savePush({ ...state, targets: kept });
   }
@@ -236,7 +246,8 @@ export class RelayRoom {
     if (window.count >= PUSHES_PER_HOUR) return this.fail(sock, "rate_limited", "too many pushes this hour");
     await this.deps.savePush({ ...state, window: { ...window, count: window.count + 1 } });
     const result = await this.deps.sendPush(target, { sealed, sound, ...(collapse ? { collapse } : {}) });
-    if (result === "dead") await this.forgetPushes((h) => h === to);
+    // Registrations are immutable; even re-registering the same device creates a new object.
+    if (result === "dead") await this.forgetPushes((h, current) => h === to && current === target);
     else if (result !== "ok") this.deps.log?.(`apns ${result}`);
     else this.deps.log?.(`push sent (${target.env})`);
   }
@@ -253,14 +264,14 @@ export class RelayRoom {
       );
       if (!grant) return this.fail(sock, "unauthorized", "unknown token", CLOSE.unauthorized);
       sock.setAttachment({ ...att, authed: true, tokenHash: hash });
-      const host = this.host();
+      const host = this.find("host");
       this.send(sock, { t: "ready", host: Boolean(host) });
       if (host) this.send(host, { t: "join", c: att.id });
       return;
     }
     if (frame.t === "push") return this.registerPush(sock, att, frame);
     if (frame.t !== "msg") return this.fail(sock, "bad_frame", "unknown frame");
-    const host = this.host();
+    const host = this.find("host");
     if (!host) return this.fail(sock, "no_host", "the computer is offline");
     this.send(host, { t: "from", c: att.id, d: frame.d });
   }
@@ -297,7 +308,7 @@ export class RelayRoom {
     const att = sock.attachment();
     if (!att.authed) return;
     if (att.role === "client") {
-      const host = this.host();
+      const host = this.find("host");
       if (host) this.send(host, { t: "leave", c: att.id });
       return;
     }

@@ -12,6 +12,7 @@ import { Icon } from '../../ui/Icon'
 import type { IconName } from '../../ui/icons'
 import { Tap } from '../../ui/Tap'
 import { Txt } from '../../ui/Txt'
+import { createChatSelector } from './chat-rows'
 import { askFieldPlaceholder, modelLabel, trigger, askPanelHeight } from './composer-logic'
 import { useModels } from '../models'
 import { modelShortName, thinkingLabel } from '../../store/model-name'
@@ -71,7 +72,8 @@ export const Composer = forwardRef<ComposerHandle, { sessionKey: string; name?: 
   const t = useTheme()
   const nav = useNav()
   const store = useStore()
-  const view = useApp((s) => s.sessions[sessionKey]?.view)
+  const select = useMemo(createChatSelector, [])
+  const view = useApp((s) => select(s.sessions[sessionKey])?.view)
   const online = useApp((s) => s.link === 'online')
   const input = useRef<TextInputRef>(null)
   const [text, setText] = useState('')

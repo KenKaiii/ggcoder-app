@@ -306,3 +306,89 @@ describe('AppStore Play', () => {
     ])
   })
 })
+
+test('offline open and retries share one attach, preserving initial history', async () => {
+  const { store, pc, opened } = await setup()
+  pc.setHost(false)
+  await until(() => store.getState().link === 'computer-offline')
+  const opening = store.openSession({ sessionPath: '/s/a.jsonl' })
+  const key = store.getState().currentKey!
+  const retries = [store.retry(key), store.retry(key)]
+  pc.setHost(true)
+  await Promise.all([opening, ...retries])
+  expect(opened).toHaveLength(1)
+  expect(store.getState().sessions[key]!.view.items).toHaveLength(2)
+  expect(pc.received.filter(m => m.t === 'req' && m.path === '/history')).toHaveLength(1)
+})
+
+test('a late open cannot subscribe after close', async () => {
+  const { store, pc } = await setup()
+  const handler = pc.handler!
+  let finish: (() => void) | undefined
+  pc.handler = (msg, reply) => {
+    if (msg.t === 'req' && msg.path === '/phone/open') finish = () => handler(msg, reply)
+    else handler(msg, reply)
+  }
+  const opening = store.openSession({ sessionPath: '/s/a.jsonl' })
+  await until(() => !!finish)
+  await store.closeSession(store.getState().currentKey!)
+  finish!()
+  await opening
+  expect(store.getState().sessions).toEqual({})
+  expect(pc.received.filter(m => m.t === 'sub' || (m.t === 'req' && m.path === '/history'))).toHaveLength(0)
+})
+
+test('re-pairing with the same session id does not reuse the previous computer’s image', async () => {
+  const { store, saved, imageReads, pc } = await setup()
+  const key = await store.openSession({ sessionPath: '/s/a.jsonl' })
+  await store.readImage(key, 'same.png')
+  const creds = saved()!
+  await store.unpair()
+  store.adoptPairing(creds, PhoneLink.resume({ socket: pc.socket, random, timing }, creds))
+  const next = await store.openSession({ sessionPath: '/s/a.jsonl' })
+  await store.readImage(next, 'same.png')
+  expect(imageReads).toHaveLength(2)
+})
+
+test('an evicted failure cannot remove a replacement image read', async () => {
+  const { store, pc, imageReads } = await setup()
+  const key = await store.openSession({ cwd: '/p' })
+  const handler = pc.handler!
+  let fail: (() => void) | undefined
+  pc.handler = (msg, reply) => {
+    if (!fail && msg.t === 'req' && msg.path.startsWith('/image?')) fail = () => reply({ t: 'res', id: msg.id, status: 404, body: {} })
+    else handler(msg, reply)
+  }
+  const old = store.readImage(key, 'same.png')
+  for (let i = 0; i < 8; i++) await store.readImage(key, `${i}.png`)
+  await store.readImage(key, 'same.png')
+  fail!()
+  await expect(old).rejects.toThrow()
+  await store.readImage(key, 'same.png')
+  expect(imageReads).toHaveLength(9)
+})
+
+test('a delayed initial history cannot replace the new host’s transcript', async () => {
+  const { store, pc, bump } = await setup()
+  const handler = pc.handler
+  let stale: (() => void) | undefined
+  pc.handler = (msg, reply) => {
+    if (msg.t === 'req' && msg.path === '/history' && msg.session === 'sid1') {
+      stale = () => reply({ t: 'res', id: msg.id, status: 200, body: { history: [] } })
+    } else handler(msg, reply)
+  }
+  const opening = store.openSession({ sessionPath: '/s/a.jsonl' })
+  const key = store.getState().currentKey!
+  await until(() => !!stale)
+  pc.setHost(false)
+  await until(() => store.getState().link === 'computer-offline')
+  bump()
+  pc.setHost(true)
+  await until(() => store.getState().sessions[key]?.sessionId === 'sid2')
+  stale!()
+  await opening
+  const session = store.getState().sessions[key]!
+  expect(session.sessionId).toBe('sid2')
+  expect(session.view.items).toHaveLength(2)
+  expect(pc.received.filter(m => m.t === 'sub' && m.session === 'sid1')).toHaveLength(0)
+})

@@ -30,7 +30,7 @@ import { PromptSendContext } from './Markdown'
 import { RecordingPlayerContext, type PlayRecording } from './ProofCard'
 import { ImageReaderContext } from './ReplyImage'
 import { arrivals } from '../../store/turn'
-import { RowsCache, type ItemData, type Rows } from './chat-rows'
+import { createChatSelector, RowsCache, type ItemData, type Rows } from './chat-rows'
 import type { PlayCritter } from '../../wire/protocol'
 import { ItemRow, PlaySkinContext, TimeMarker, ToolsTurnEnd, TURN_LANE, warmReply, type PlaySkin, type RowExtra, type TurnEnd } from './rows'
 import { elapsed, workingWord } from './working'
@@ -237,7 +237,8 @@ function useSending(view: SessionView): boolean {
 /** What's happening right now, under the transcript: plan mode and the working line. */
 function LiveCell({ folded }: { folded: boolean }) {
   const { sessionKey } = useChat()
-  const view = useApp((s) => s.sessions[sessionKey]?.view)
+  const select = useMemo(createChatSelector, [])
+  const view = useApp((s) => select(s.sessions[sessionKey])?.view)
   const face = useContext(PlaySkinContext)?.agent.critter ?? null
   return view ? <LiveLine view={view} folded={folded} face={face} /> : null
 }
@@ -325,7 +326,8 @@ export function ChatScreen() {
   const store = useStore()
   const insets = useWindowInsets()
   const sessionKey = useApp((s) => s.currentKey)
-  const session = useApp((s) => (s.currentKey ? s.sessions[s.currentKey] : undefined))
+  const select = useMemo(createChatSelector, [])
+  const session = useApp((s) => select(s.currentKey ? s.sessions[s.currentKey] : undefined))
   const play = useApp((s) => s.play)
   // A question elsewhere in Play: the back key's coral dot until it's answered.
   const needsYou = (play?.requests ?? []).some((r) => r.sessionId !== session?.sessionId)

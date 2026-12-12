@@ -283,12 +283,22 @@ export class PhoneLink {
     this.connect()
   }
 
+  private resetHost(): void {
+    if (this.handshakeTimer) clearTimeout(this.handshakeTimer)
+    if (this.probeTimer) clearTimeout(this.probeTimer)
+    this.handshakeTimer = this.probeTimer = null
+    this.keys = null
+    this.eph = null
+    this.chunks = new Reassembler()
+  }
+
   private drop(): void {
+    this.resetHost()
+    if (this.pingTimer) clearInterval(this.pingTimer)
+    this.pingTimer = null
     const s = this.socket
     this.socket = null
     this.relayAuthed = false
-    this.keys = null
-    this.eph = null
     if (s) {
       try {
         s.close()
@@ -337,7 +347,7 @@ export class PhoneLink {
         closed: () => {
           if (!isCurrent()) return
           this.socket = null
-          this.keys = null
+          this.drop()
           this.lost()
         },
       })
@@ -399,15 +409,14 @@ export class PhoneLink {
     switch (f.t) {
       case 'ready':
       case 'host':
+        this.resetHost()
+        this.retryNow = false
         if (f.t === 'ready') {
           this.relayAuthed = true
           this.sendPush()
         }
         if (f.t === 'ready' ? f.host : f.up) this.handshake()
-        else {
-          this.keys = null
-          this.setStatus('computer-offline')
-        }
+        else this.setStatus('computer-offline')
         return
       case 'msg':
         return this.onFrame(f.d)
@@ -420,6 +429,8 @@ export class PhoneLink {
 
   private onRelayError(code: string, message: string): void {
     if (code === 'no_host') {
+      this.resetHost()
+      this.retryNow = false
       this.setStatus('computer-offline')
       return
     }
@@ -445,7 +456,6 @@ export class PhoneLink {
   // ── handshake ──
   private handshake(): void {
     this.setStatus('connecting')
-    this.keys = null
     this.sentQ = 0
     this.heardQ = 0
     const m = this.mode
@@ -468,7 +478,6 @@ export class PhoneLink {
       eph: toB64url(eph.pub),
       box: seal(phoneOpenKey(phone, eph, hostKey), 'open', hello, this.deps.random(24)),
     })
-    if (this.handshakeTimer) clearTimeout(this.handshakeTimer)
     this.handshakeTimer = setTimeout(() => {
       if (this.keys) return
       this.deps.log?.('handshake timed out; reconnecting')

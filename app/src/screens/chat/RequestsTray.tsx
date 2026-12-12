@@ -63,15 +63,16 @@ export function RequestsTray({ sessionKey, place, sessionId }: NeedsYouStripProp
   const store = useStore()
   const openRequest = useOpenRequest()
   const play = useApp((s) => s.play)
-  const view = useApp((s) => s.sessions[sessionKey]?.view)
+  const planReview = useApp((s) => s.sessions[sessionKey]?.view.planReview)
+  const mcpElicit = useApp((s) => s.sessions[sessionKey]?.view.mcpElicit)
   const [open, setOpen] = useRememberedToggle('play-requests-tray', true)
   const card = useSpringLayout()
   // Answered here: gone at once, back with the error if the answer doesn't reach the computer.
   const [sent, setSent] = useState<ReadonlySet<string>>(() => new Set())
   const [error, setError] = useState<string | null>(null)
   const requests = trayRequests(play?.requests ?? [], place, sessionId).filter((r) => !sent.has(r.askId))
-  const plan = view?.planReview ? 1 : 0
-  const elicit = view?.mcpElicit ? 1 : 0
+  const plan = planReview ? 1 : 0
+  const elicit = mcpElicit ? 1 : 0
   const total = requests.length + plan + elicit
   // Folding away, the head keeps the count it had.
   const lastTotal = useRef(total)
@@ -80,7 +81,7 @@ export function RequestsTray({ sessionKey, place, sessionId }: NeedsYouStripProp
   const more = requests.length - TRAY_ROWS
   const rows = useWithLeaving<Row>([
     ...(plan ? [{ key: 'plan', item: { kind: 'plan' } as const }] : []),
-    ...(elicit ? [{ key: 'elicit', item: { kind: 'elicit', server: typeof view?.mcpElicit?.serverName === 'string' ? view.mcpElicit.serverName : 'A tool' } as const }] : []),
+    ...(elicit ? [{ key: 'elicit', item: { kind: 'elicit', server: typeof mcpElicit?.serverName === 'string' ? mcpElicit.serverName : 'A tool' } as const }] : []),
     ...requests.slice(0, TRAY_ROWS).map((request) => ({ key: `${request.sessionId}:${request.askId}`, item: { kind: 'request', request } as const })),
     ...(more > 0 ? [{ key: 'more', item: { kind: 'more', more } as const }] : []),
   ])

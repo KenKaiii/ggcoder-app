@@ -1,5 +1,6 @@
 // The chat's rows from a session's items (Chat.tsx), free of the native list so it can be tested and benched.
 import type { createListDataSource } from 'nitro-ui-renderer'
+import type { OpenSession } from '../../store/app'
 import { activeChatErrorId } from '../../store/notice-copy'
 import { planOutcomes } from '../../store/plan-steps'
 import { finalReplies, queueIdsForBubbles, timeMarkers, withheldReplies, workedLines, type TimeLabel } from '../../store/turn'
@@ -63,6 +64,7 @@ function withheldAt(items: readonly Item[], i: number, running: boolean, kenRunn
  * written, before and after, with the same id and time. A streamed word changes nothing on screen.
  */
 export function onlyWithheldChanged(prev: readonly Item[], next: readonly Item[], running: boolean, kenRunning: boolean): boolean {
+  if (prev === next) return true
   if (prev.length !== next.length) return false
   for (let i = next.length - 1; i >= 0; i--) {
     const a = prev[i]!
@@ -84,5 +86,25 @@ export class RowsCache {
     const same = last !== null && last.queue === queue && last.running === running && last.kenRunning === kenRunning && last.tick === tick && last.anchor === anchor && onlyWithheldChanged(last.items, items, running, kenRunning)
     this.last = { items, queue, running, kenRunning, tick, anchor }
     return same ? null : rowsFor(items, queue, running, kenRunning, tick, anchor)
+  }
+}
+
+// Keep the last drawn snapshot; the store still accumulates the complete reply and run bookkeeping.
+export function createChatSelector() {
+  let last: OpenSession | undefined
+  return (next: OpenSession | undefined) => {
+    if (last === next) return last
+    if (last && next && last.key === next.key && last.sessionId === next.sessionId && last.sessionPath === next.sessionPath &&
+        last.cwd === next.cwd && last.mode === next.mode && last.chatAgent === next.chatAgent && last.play === next.play &&
+        last.opening === next.opening && last.error === next.error) {
+      const a = last.view
+      const b = next.view
+      if (a.running === b.running && a.kenRunning === b.kenRunning && a.runState === b.runState && a.workState === b.workState &&
+          a.state === b.state && a.queued === b.queued && a.planProgress === b.planProgress && a.autopilotReviewing === b.autopilotReviewing &&
+          a.runStartedAt === b.runStartedAt && a.kenStartedAt === b.kenStartedAt && a.sendingAt === b.sendingAt &&
+          onlyWithheldChanged(a.items, b.items, b.running, b.kenRunning)) return last
+    }
+    last = next
+    return next
   }
 }

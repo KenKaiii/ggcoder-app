@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { parseRoute } from "./route";
 import { CLOSE, type RelayTokenGrant } from "./protocol";
 import { RelayRoom, hostChallengeMessage, type Attachment, type PushState, type Sock } from "./room";
@@ -39,20 +39,23 @@ class FakeSock implements Sock {
 
 class World {
   socks = new Set<FakeSock>();
+  grantWrites = 0;
   grants: RelayTokenGrant[] = [];
   push: PushState = { targets: {}, window: { start: 0, count: 0 } };
   pushed: { target: PushTarget; msg: PushMessage }[] = [];
-  apnsResult: ApnsResult = "ok";
+  apnsResult: ApnsResult | Promise<ApnsResult> = "ok";
+  pushStarted = Promise.withResolvers<void>();
   now = 1_000_000;
   sweepAt: number | null = null;
   seq = 0;
   room: RelayRoom;
   constructor(public roomId: string) {
     this.room = new RelayRoom({
-      room: roomId,
+      roomId: async () => roomId,
       sockets: () => [...this.socks],
       loadGrants: async () => this.grants,
       saveGrants: async (g) => {
+        this.grantWrites++;
         this.grants = g;
       },
       loadPush: async () => this.push,
@@ -61,6 +64,7 @@ class World {
       },
       sendPush: async (target, msg) => {
         this.pushed.push({ target, msg });
+        this.pushStarted.resolve();
         return this.apnsResult;
       },
       scheduleSweep: (at) => {
@@ -311,6 +315,35 @@ describe("push", () => {
     expect(w.push.targets).toEqual({});
   });
 
+  test("identical grants skip storage writes but still prune revoked devices and connections", async () => {
+    const { h, c, hash } = await paired();
+    const stale = "0".repeat(64);
+    c.setAttachment({ ...c.attachment(), tokenHash: stale });
+    w.push.targets[stale] = { apns: DEVICE, env: "production" };
+    await w.send(h, { t: "tokens", grants: [{ hash }] });
+    expect(w.grantWrites).toBe(1);
+    expect(c.closed?.code).toBe(CLOSE.revoked);
+    expect(w.push.targets).toEqual({});
+    await w.send(h, { t: "tokens", grants: [{ hash, expiresAt: w.now + 500 }] });
+    expect(w.grantWrites).toBe(2);
+  });
+
+  test("a late APNs failure cannot erase a replacement registration", async () => {
+    const { h, c, hash } = await paired();
+    await w.send(c, { t: "push", apns: DEVICE, env: "sandbox" });
+    const failure = Promise.withResolvers<ApnsResult>();
+    w.apnsResult = failure.promise;
+    const pending = w.send(h, { t: "push", to: hash, sealed, sound: null });
+    await w.pushStarted.promise;
+    expect(w.pushed).toHaveLength(1);
+    const replacement: PushTarget = { apns: "cd".repeat(32), env: "production" };
+    await w.send(c, { t: "push", ...replacement });
+    failure.resolve("dead");
+    await pending;
+    expect(w.push.targets[hash]).toEqual(replacement);
+    expect(w.push.window.count).toBe(1);
+  });
+
   test("a phone can stop pushes, and bad registrations are refused", async () => {
     const { c, hash } = await paired();
     await w.send(c, { t: "push", apns: "not-hex", env: "sandbox" });
@@ -437,3 +470,71 @@ describe("apns", () => {
   });
 });
 
+
+test("a waking room routes by tag without storage and loads identity only for host auth", async () => {
+  mock.module("cloudflare:workers", () => ({
+    DurableObject: class {
+      constructor(public ctx: DurableObjectState, public env: unknown) {}
+    },
+  }));
+  const { RelayRoomObject } = await import("./index");
+  const reads: string[] = [];
+  const tags: (string | undefined)[] = [];
+  const sockets = new Map<WebSocket, Attachment>();
+  const socket = (role: Attachment["role"], id: string, authed = true) => {
+    const sent: unknown[] = [];
+    const ws = {
+      send: (text: string) => sent.push(JSON.parse(text)),
+      close: () => {},
+      deserializeAttachment: () => sockets.get(ws),
+      serializeAttachment: (a: Attachment) => sockets.set(ws, a),
+    } as unknown as WebSocket;
+    sockets.set(ws, { role, id, authed, openedAt: Date.now(), nonce: id });
+    return { ws, sent };
+  };
+  const state = {
+    storage: { get: async (key: string) => { reads.push(key); return k.room; } },
+    setWebSocketAutoResponse: () => {},
+    getWebSockets: (role?: string) => {
+      tags.push(role);
+      return [...sockets.keys()].filter((s) => !role || sockets.get(s)?.role === role);
+    },
+  } as unknown as DurableObjectState;
+  const globals = globalThis as { WebSocketRequestResponsePair?: unknown };
+  const original = globals.WebSocketRequestResponsePair;
+  globals.WebSocketRequestResponsePair = class {};
+  try {
+    const room = new RelayRoomObject(state, {} as ConstructorParameters<typeof RelayRoomObject>[1]);
+    const bad = socket("host", "unverified", false);
+    const host = socket("host", "h");
+    const blocked = socket("client", "blocked", false);
+    const clients = Array.from({ length: 32 }, (_, i) => socket("client", String(i)));
+    for (const [i, client] of clients.entries()) {
+      const d = { i, text: "x".repeat(i * 100) };
+      await room.webSocketMessage(client.ws, JSON.stringify({ t: "msg", d }));
+      await room.webSocketMessage(host.ws, JSON.stringify({ t: "to", c: String(i), d }));
+      expect(host.sent[i]).toEqual({ t: "from", c: String(i), d });
+      expect(client.sent).toEqual([{ t: "msg", d }]);
+    }
+    expect(tags).toEqual(clients.flatMap(() => ["host", "client"]));
+    await room.webSocketMessage(host.ws, '{"t":"to","c":"blocked","d":1}');
+    expect(blocked.sent).toEqual([]);
+    expect(bad.sent).toEqual([]);
+    sockets.delete(blocked.ws);
+    sockets.delete(bad.ws);
+    await room.webSocketClose(clients[0]!.ws, 1000);
+    await room.webSocketError(host.ws);
+    await room.alarm();
+    expect(tags.at(-1)).toBeUndefined();
+    expect(reads).toEqual([]);
+    for (const id of ["new", "replacement"]) {
+      const next = socket("host", id, false);
+      await room.webSocketMessage(next.ws, JSON.stringify({ t: "auth", key: k.key, sig: await k.sign(id) }));
+      expect(sockets.get(next.ws)?.authed).toBe(true);
+    }
+    expect(reads).toEqual(["room"]);
+  } finally {
+    if (original === undefined) delete globals.WebSocketRequestResponsePair;
+    else globals.WebSocketRequestResponsePair = original;
+  }
+});

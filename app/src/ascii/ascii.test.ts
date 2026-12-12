@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { createAsciiHeat, heatRuns, solidShades, stepAsciiHeat, stillWarm, wordCooling } from './heat'
 import { asciiTitle } from './title'
 import { contrast, palettes } from '../theme/tokens'
-import { clipAt, splashAt, splashFrames, SPLASH_COLS, SPLASH_HOLD_S, SPLASH_IN_S, SPLASH_OUT_S, SPLASH_REVEAL_AT, SPLASH_ROWS } from './splash'
+import { clipAt, splashAt, splashFrames, splashShimmer, SPLASH_SHIMMER_S, SPLASH_COLS, SPLASH_HOLD_S, SPLASH_IN_S, SPLASH_OUT_S, SPLASH_REVEAL_AT, SPLASH_ROWS } from './splash'
 import { BEADS } from './boot-face'
 
 describe('ASCII heat', () => {
@@ -82,6 +82,25 @@ describe('splash', () => {
     expect(splashAt(f, 5, null)).toEqual({ text: f.settled, held: true, reveal: false, done: false })
     expect(splashAt(f, 5, 5).done).toBe(false)
     expect(splashAt(f, 5 + SPLASH_OUT_S, 5).done).toBe(true)
+  })
+
+  test('the waiting shimmer sweeps across beads only, then loops', () => {
+    const lit = (phase: number) => [...splashShimmer(phase * SPLASH_SHIMMER_S)].flatMap((level, i) => {
+      if (!level) return []
+      expect(f.settled[i]).toBe('●')
+      return [i % (SPLASH_COLS + 1)]
+    })
+    expect(lit(0)).toHaveLength(0)
+    expect(lit(0.37).length).toBeGreaterThan(0)
+    expect(lit(0.63).length).toBeGreaterThan(0)
+    expect(Math.max(...lit(0.37))).toBeLessThan(Math.min(...lit(0.63)))
+    expect(lit(1.5)).toEqual(lit(0.5))
+  })
+
+  test('the blue logo stays legible on both launch backgrounds', () => {
+    for (const c of Object.values(palettes)) {
+      for (const ink of [c.splashInk, c.splashHot]) expect(contrast(ink, c.glass)).toBeGreaterThanOrEqual(3)
+    }
   })
 
   test('beads count as denser shades, so a forming bead heats', () => {

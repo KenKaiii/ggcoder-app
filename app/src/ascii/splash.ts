@@ -1,7 +1,7 @@
 // The launch moment (desktop BootSplash.tsx): the icon's bead face condenses
 // from coral dust, holds a beat, then dissolves, the app showing through its
 // last grains.
-import { FACE_COLS, FACE_ROWS, faceIn, faceOut } from './boot-face'
+import { BEADS, FACE_COLS, FACE_ROWS, faceIn, faceOut } from './boot-face'
 import type { Frame } from './vendor/ascii-rest/types'
 
 export const SPLASH_COLS = FACE_COLS
@@ -16,6 +16,18 @@ export const SPLASH_OUT_S = 0.9
 export const SPLASH_REVEAL_AT = 0.6
 /** The backdrop fading off the app, in seconds. */
 export const SPLASH_FADE_S = 0.36
+export const SPLASH_SHIMMER_S = 2.2
+
+// Desktop boot-shimmer: a tilted band crosses the face only while waiting for startup.
+export function splashShimmer(seconds: number): Uint8Array {
+  const levels = new Uint8Array((FACE_COLS + 1) * FACE_ROWS - 1)
+  const center = (2 * ((seconds / SPLASH_SHIMMER_S) % 1) - 0.5) * FACE_COLS
+  for (const { c, r } of BEADS) {
+    const distance = Math.abs(c + 0.35 * (r - FACE_ROWS / 2) - center) / FACE_COLS
+    levels[r * (FACE_COLS + 1) + c] = distance < 0.08 ? 2 : distance < 0.22 ? 1 : 0
+  }
+  return levels
+}
 
 export interface Clip {
   frame: Frame

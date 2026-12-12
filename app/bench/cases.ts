@@ -96,8 +96,62 @@ export async function casesFor(root: string, suffix = '') {
   const bigBox = crypto.seal(key, 'h2c', bigMsg, nonce)
 
   const critterLook = { body: 'round', ears: 'cat', eyes: 'big', tint: 'sky' }
+  const { RelayRoom } = await import(`${root}/../../relay/src/room.ts`)
+  const relayCase = (count: number) => ({
+    name: `relay-forward-${count}${suffix}`,
+    setup: () => {
+      let reads = 0
+      const sent: string[] = []
+      const socket = (role: string, id: number) => {
+        const data = JSON.stringify({ role, id: String(id), authed: true, openedAt: 0 })
+        return { attachment: () => { reads++; return JSON.parse(data) }, send: (text: string) => sent.push(`${id}:${text}`) }
+      }
+      const hosts = [socket('host', 0)]
+      const clients = Array.from({ length: count }, (_, i) => socket('client', i + 1))
+      const all = [...hosts, ...clients]
+      const room = new RelayRoom({ sockets: (role?: string) => role === 'host' ? hosts : role === 'client' ? clients : all })
+      return async (ctx: any) => {
+        reads = sent.length = 0
+        await room.message(clients[0], '{"t":"msg","d":"request"}')
+        await room.message(hosts[0], '{"t":"to","c":"1","d":"response"}')
+        ctx.metric('attachment_reads', reads)
+        return sent.join('|')
+      }
+    },
+    fn: (ctx: any) => ctx.state(ctx),
+    check: (out: string) => out === '0:{"t":"from","c":"1","d":"request"}|1:{"t":"msg","d":"response"}',
+  })
   const s = suffix
   return [
+    relayCase(1), relayCase(32),
+    { name: `chat-subscriptions-800rows${s}`, fn: (ctx: any) => {
+        let v = bigStart
+        let current = { key: 's', view: v }
+        const subscribers = Array.from({ length: 3 }, () => chatRows?.createChatSelector?.() ?? ((x: any) => x))
+        const last = subscribers.map(select => select(current))
+        const pass = chatPass()
+        let changes = 0, visible = 0, questions = 0
+        for (const [i, event] of [...liveEvents, { type: 'run_end', data: {} }].entries()) {
+          const prev = v
+          v = session.reduceSession(v, event, 1000 + i)
+          if (prev !== v) current = { ...current, view: v }
+          if (chatRows?.createChatSelector ? prev.planReview !== v.planReview || prev.mcpElicit !== v.mcpElicit : prev !== v) changes++
+          subscribers.forEach((select, j) => {
+            const next = select(current)
+            if (last[j] === next) return
+            last[j] = next
+            changes++
+            const items = next.view.items
+            if (j === 0) {
+              const built = pass(next.view)
+              if (built) visible = built.rows.filter((r: any) => r.type === 'assistant').length
+            } else if (j === 1) questions = items.flatMap((it: any) => it.kind === 'ask' ? [it.prompt.id] : []).length
+            else if (items.some((it: any) => it.kind === 'ask' && !it.sent && !it.cancelled)) questions++
+          })
+        }
+        ctx.metric('changed_snapshots', changes)
+        return [visible - bigStart.items.filter((it: any) => it.kind === 'assistant').length, questions, last.every(x => x.view === v), v.running]
+      }, check: (out: unknown) => JSON.stringify(out) === '[6,0,true,false]' },
     { name: `stream-reply-4k${s}`, fn: () => typical.reduce((n, t) => n + renderCommit(t), 0) },
     { name: `stream-reply-16k${s}`, fn: () => long.reduce((n, t) => n + renderCommit(t), 0) },
     { name: `stream-paragraph-6k${s}`, fn: () => para.reduce((n, t) => n + renderCommit(t), 0) },

@@ -50,6 +50,7 @@ const PING = '{"t":"ping"}';
 const PONG = '{"t":"pong"}';
 
 export class RelayRoomObject extends DurableObject<Env> {
+  private identity: string | undefined;
   private grants: RelayTokenGrant[] | null = null;
   private push: PushState | null = null;
 
@@ -67,10 +68,10 @@ export class RelayRoomObject extends DurableObject<Env> {
     };
   }
 
-  private room(roomId: string): RelayRoom {
+  private room(): RelayRoom {
     return new RelayRoom({
-      room: roomId,
-      sockets: () => this.ctx.getWebSockets().map((ws) => this.wrap(ws)),
+      roomId: () => this.roomId(),
+      sockets: (role) => this.ctx.getWebSockets(role).map((ws) => this.wrap(ws)),
       loadGrants: async () => {
         this.grants ??= (await this.ctx.storage.get<RelayTokenGrant[]>("grants")) ?? [];
         return this.grants;
@@ -108,26 +109,30 @@ export class RelayRoomObject extends DurableObject<Env> {
   }
 
   private async roomId(): Promise<string> {
-    return (await this.ctx.storage.get<string>("room")) ?? "";
+    this.identity ??= await this.ctx.storage.get<string>("room");
+    return this.identity ?? "";
   }
 
   override async fetch(request: Request): Promise<Response> {
     const route = parseRoute(new URL(request.url).pathname);
     if (!route) return new Response("not found", { status: 404 });
-    if ((await this.roomId()) !== route.room) await this.ctx.storage.put("room", route.room);
+    if ((await this.roomId()) !== route.room) {
+      await this.ctx.storage.put("room", route.room);
+      this.identity = route.room;
+    }
     const pair = new WebSocketPair();
     const server = pair[1];
     this.ctx.acceptWebSocket(server, [route.role]);
-    this.room(route.room).open(this.wrap(server), route.role, b64url(crypto.getRandomValues(new Uint8Array(32))));
+    this.room().open(this.wrap(server), route.role, b64url(crypto.getRandomValues(new Uint8Array(32))));
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
   override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
-    await this.room(await this.roomId()).message(this.wrap(ws), message);
+    await this.room().message(this.wrap(ws), message);
   }
 
   override async webSocketClose(ws: WebSocket, code: number): Promise<void> {
-    this.room(await this.roomId()).close(this.wrap(ws));
+    this.room().close(this.wrap(ws));
     try {
       ws.close(code === 1005 ? 1000 : code, "closed");
     } catch {
@@ -136,10 +141,10 @@ export class RelayRoomObject extends DurableObject<Env> {
   }
 
   override async webSocketError(ws: WebSocket): Promise<void> {
-    this.room(await this.roomId()).close(this.wrap(ws));
+    this.room().close(this.wrap(ws));
   }
 
   override async alarm(): Promise<void> {
-    this.room(await this.roomId()).sweep();
+    this.room().sweep();
   }
 }

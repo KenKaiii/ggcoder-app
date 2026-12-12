@@ -31,7 +31,9 @@ export interface Palette {
   /** The brightest ink: work going on now, and the primary fill. */
   bright: string
   onBright: string
-  /** The one hue: fresh text, a session that needs you, Send. */
+  // GG desktop logo colours, separate from the coral used for incoming text.
+  splashInk: string
+  splashHot: string
   heat: string
   onHeat: string
   error: string
@@ -60,6 +62,8 @@ export const palettes: Readonly<Record<ThemeName, Palette>> = {
     textMuted: '#9da5af',
     bright: '#fbfcfd',
     onBright: '#14161a',
+    splashInk: '#58a6fa',
+    splashHot: '#b5d8ff',
     heat: '#ff7a59',
     onHeat: '#14161a',
     error: '#ff7d70',
@@ -84,6 +88,8 @@ export const palettes: Readonly<Record<ThemeName, Palette>> = {
     textMuted: '#4f5761',
     bright: '#07090b',
     onBright: '#f6f7f9',
+    splashInk: '#3a7fcf',
+    splashHot: '#1f5fa8',
     heat: '#b23a1c',
     onHeat: '#ffffff',
     error: '#b8241a',
