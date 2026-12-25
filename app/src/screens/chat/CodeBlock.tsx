@@ -79,12 +79,12 @@ export function CodeFrame({ tag, filename, keys, copyText, children }: { tag: st
   const t = useTheme()
   const [copied, copy] = useCopy(copyText)
   return (
-    <AccessibleView label={filename ? `${filename}, ${tag}` : `${tag} code`} layout={{ marginVertical: t.space.xs }}>
+    <AccessibleView label={filename ? `${filename}, ${tag}` : `${tag} code`}>
       <View layout={{ borderWidth: 1, overflow: 'hidden' }} style={{ background: t.c.field, cornerRadius: t.radius.code, borderColor: t.c.hairline }}>
-        <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, minHeight: 44, paddingLeft: 10, paddingRight: 4 }}>
-          <View layout={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            {filename ? <Text font={t.mono} fontSize={13} lineHeight={18} color={t.c.text} numberOfLines={1} layout={{ flexShrink: 1 }}>{filename}</Text> : null}
-            <View layout={{ height: 18, paddingHorizontal: 6, justifyContent: 'center', flexShrink: 0 }} style={{ background: t.c.washStrong, cornerRadius: t.radius.pill }}>
+        <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, minHeight: 44, paddingLeft: t.space.md, paddingRight: t.space.xs }}>
+          <View layout={{ flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: t.space.sm, rowGap: t.space.xs, paddingVertical: t.space.sm }}>
+            {filename ? <Text font={t.mono} fontSize={t.type.code} lineHeight={18} color={t.c.text} numberOfLines={2} layout={{ maxWidth: '100%' }}>{filename}</Text> : null}
+            <View layout={{ minHeight: 18, maxWidth: '100%', paddingHorizontal: 6, justifyContent: 'center' }} style={{ background: t.c.washStrong, cornerRadius: t.radius.pill }}>
               <Text fontSize={13} fontWeight="medium" lineHeight={16} color={t.c.textSecondary} numberOfLines={1}>{tag}</Text>
             </View>
           </View>
@@ -118,7 +118,7 @@ export function CodeLines({ text, wrapped }: { text: string; wrapped: boolean })
   const numbers = useMemo(() => lineNumbers(shown.length), [shown.length])
   const gutter = Math.ceil((numbers[0]?.length ?? 1) * ADVANCE_PT)
   return (
-    <View layout={{ paddingTop: t.space.sm, paddingBottom: 10 }} style={{ background: over(t.c.wash, t.c.field) }}>
+    <View layout={{ paddingTop: t.space.sm, paddingBottom: cut ? 0 : t.space.sm }} style={{ background: over(t.c.wash, t.c.field) }}>
       {wrapped ? (
         shown.map((line, i) => (
           <View key={i} layout={{ flexDirection: 'row', gap: t.space.sm, paddingLeft: t.space.sm, paddingRight: t.space.md }}>
@@ -142,7 +142,7 @@ export function CodeLines({ text, wrapped }: { text: string; wrapped: boolean })
           </ScrollView>
         </View>
       )}
-      {cut && <QuietLink label={`Show all ${lines.length} lines`} onPress={() => setShowAll(true)} layout={{ marginLeft: t.space.sm + gutter + t.space.sm, marginBottom: -t.space.sm }} />}
+      {cut && <QuietLink label={`Show all ${lines.length} lines`} onPress={() => setShowAll(true)} layout={{ marginLeft: t.space.sm + gutter + t.space.sm }} />}
     </View>
   )
 }

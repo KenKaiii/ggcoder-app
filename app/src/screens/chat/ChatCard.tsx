@@ -29,8 +29,21 @@ export function CardFoot({ children, actions }: { children?: ReactNode; actions?
   const t = useTheme()
   return (
     <View layout={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: t.space.sm, paddingLeft: PAD, paddingRight: t.space.sm, minHeight: 44 }}>
-      <View layout={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1, paddingVertical: t.space.sm }}>{children}</View>
+      <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs, flexShrink: 1, paddingVertical: t.space.sm }}>{children}</View>
       {actions ? <View layout={{ flexDirection: 'row', gap: t.space.sm, marginLeft: 'auto' }}>{actions}</View> : null}
+    </View>
+  )
+}
+
+// Keep the PR number readable even when the repository name has to truncate.
+function CardRef({ label }: { label: string }) {
+  const t = useTheme()
+  const number = /#\d+$/.exec(label)?.[0]
+  const text = { font: t.mono, fontSize: t.type.meta, lineHeight: 16, color: t.c.textSecondary, numberOfLines: 1 }
+  return (
+    <View layout={{ flexDirection: 'row', flexShrink: 1 }}>
+      <Text {...text} layout={{ flexShrink: 1 }}>{number ? label.slice(0, -number.length) : label}</Text>
+      {number && <Text {...text}>{number}</Text>}
     </View>
   )
 }
@@ -39,8 +52,8 @@ export function CardFoot({ children, actions }: { children?: ReactNode; actions?
 function CardLink({ label, spoken, onPress, mono }: { label: string; spoken?: string; onPress: () => void; mono?: boolean }) {
   const t = useTheme()
   return (
-    <Tap onPress={onPress} role="link" label={spoken ?? label} layout={{ justifyContent: 'center', marginVertical: -12, paddingHorizontal: 4, flexShrink: 0 }}>
-      {mono ? <Text font={t.mono} fontSize={12} lineHeight={16} color={t.c.textSecondary}>{label}</Text> : <Txt variant="meta" tone="textSecondary" fontWeight="medium">{label}</Txt>}
+    <Tap onPress={onPress} role="link" label={spoken ?? label} layout={{ justifyContent: 'center', paddingHorizontal: t.space.xs, flexShrink: mono ? 1 : 0 }}>
+      {mono ? <CardRef label={label} /> : <Txt variant="meta" tone="textSecondary" fontWeight="medium">{label}</Txt>}
     </Tap>
   )
 }
@@ -62,16 +75,16 @@ export interface ChatCardProps {
 export function ChatCard({ label, head, title, foot, children }: ChatCardProps) {
   const t = useTheme()
   return (
-    <AccessibleView label={label} layout={{ marginVertical: t.space.xs }}>
+    <AccessibleView label={label}>
       <CardBox>
-        <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, minHeight: 36, paddingHorizontal: PAD, paddingVertical: t.space.sm }}>
+        <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, minHeight: 44, paddingHorizontal: PAD }}>
           <Icon name={head.icon} size={14} tone="textSecondary" />
-          <Text font={t.mono} fontSize={12} lineHeight={16} color={t.c.textSecondary} numberOfLines={1}>{head.ref}</Text>
+          <CardRef label={head.ref} />
           <Text font={t.mono} fontSize={12} lineHeight={16} color={t.c.textMuted} numberOfLines={1} layout={{ flex: 1 }}>{head.sub ?? ''}</Text>
           {head.link && <CardLink label={head.link.label} {...(head.link.spoken ? { spoken: head.link.spoken } : {})} onPress={head.link.onPress} />}
         </View>
         <Rule />
-        {title ? <Txt variant="body" tone="text" fontWeight="medium" lineHeight={20} layout={{ paddingHorizontal: PAD, paddingTop: 10, paddingBottom: t.space.sm }}>{title}</Txt> : null}
+        {title ? <Txt variant="body" tone="text" fontWeight="medium" layout={{ paddingHorizontal: PAD, paddingVertical: 10 }}>{title}</Txt> : null}
         {children ? <View layout={{ paddingHorizontal: PAD, paddingVertical: 10, gap: t.space.sm }}>{children}</View> : null}
         {foot && (
           <>
@@ -80,7 +93,7 @@ export function ChatCard({ label, head, title, foot, children }: ChatCardProps) 
               {foot.glyph ? <Glyph status={foot.glyph} size={12} /> : foot.icon ? <Icon name={foot.icon} size={14} tone="textSecondary" /> : null}
               <Txt variant="meta" tone={foot.tone ?? 'textSecondary'} fontWeight="semibold">{foot.state}</Txt>
               {/* ui-design: keep middot-join — the desktop's chat-card foot, "<b>State</b> · detail" (PrCard, ProofCard) */}
-              {foot.detail ? <Txt variant="meta" tone="textMuted" numberOfLines={1} layout={{ flexShrink: 1, marginLeft: -2 }}>{`· ${foot.detail}`}</Txt> : null}
+              {foot.detail ? <Txt variant="meta" tone="textMuted" numberOfLines={1} layout={{ flexShrink: 1 }}>{`· ${foot.detail}`}</Txt> : null}
             </CardFoot>
           </>
         )}

@@ -21,7 +21,7 @@ cat > "$OUT/ExportOptions.plist" <<'PLIST'
 </dict>
 </plist>
 PLIST
-echo "Archiving build $BUILD_NUMBER…"
+echo "Archiving build ${BUILD_NUMBER}…"
 xcodebuild -project ios/NitroUI.xcodeproj -scheme NitroUI -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$OUT/GGCoder.xcarchive" \
   -allowProvisioningUpdates CURRENT_PROJECT_VERSION="$BUILD_NUMBER" archive > "$OUT/archive.log" 2>&1 \

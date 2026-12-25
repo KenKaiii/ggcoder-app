@@ -21,7 +21,17 @@ export function lateAnswerText(questions: readonly { id: string; question: strin
 export function parseLateAnswer(text: string): { question: string; answer: string }[] | null {
   if (!text.startsWith('Late answer to: ')) return null
   const parts: { question: string; answer: string }[] = []
-  const re = /Late answer to: ([^\n]*)\n→ ([\s\S]*?)(?=\n\nLate answer to: |\n\n\(You asked this earlier|$)/g
-  for (const m of text.matchAll(re)) parts.push({ question: m[1]!.trim(), answer: m[2]!.trim() })
+  const re = /Late answer to: ([\s\S]*?)\n→ ([\s\S]*?)(?=\n\nLate answer to: |\n\n\(You asked this earlier|$)/g
+  for (const m of text.matchAll(re)) {
+    const question = m[1]!.trim()
+    let answer = m[2]!.trim()
+    // Saved Play approvals have only the gate's value, not its option labels.
+    if (/^Allow the .+ coder: .+\?$/.test(question)) {
+      if (answer === 'job') answer = 'This job'
+      else if (answer === 'once') answer = 'Allow once'
+      else if (answer === 'reject') answer = 'Reject'
+    }
+    parts.push({ question, answer })
+  }
   return parts.length > 0 ? parts : null
 }

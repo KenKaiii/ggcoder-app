@@ -98,5 +98,5 @@ export function ReplyImage({ src, alt }: { src: string; alt: string }) {
       <Txt variant="meta" tone="textMuted">{`Couldn't show image ${name}`}</Txt>
     )
   }
-  return <View ref={host} layout={{ marginVertical: t.space.xs }}>{body}</View>
+  return <View ref={host}>{body}</View>
 }

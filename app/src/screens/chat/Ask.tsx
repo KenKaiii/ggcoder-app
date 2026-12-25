@@ -5,7 +5,7 @@ import { FROST_REACH } from '../../ui/FloatingHead'
 import { answeredText, askOptions, askValueOf } from '../../store/ask-flow'
 import type { AskOption, AskQuestion, AskUserPrompt, Item } from '../../store/types'
 import { useTheme } from '../../theme'
-import { over } from '../../theme/tokens'
+import { MessageBubble, OUTGOING } from './MessageBubble'
 import { Icon } from '../../ui/Icon'
 import { Tap } from '../../ui/Tap'
 import { TRAY_PAD, TRAY_TEXT, TrayDetail, TrayHead } from '../../ui/TrayHead'
@@ -181,14 +181,11 @@ export function AskPanel({ prompt, page, picks, deferred, kenLeft, maxHeight, mi
 
 /** A question's place in the chat (desktop AskBand): nothing while open, the answers as a quiet bubble, or the cancelled line. */
 export function AskLine({ item }: { item: Extract<Item, { kind: 'ask' }> }) {
-  const t = useTheme()
   if (item.cancelled && !item.sent) return <Txt variant="body" tone="textMuted">This question was cancelled, so it no longer needs an answer.</Txt>
   if (!item.sent) return null
   return (
-    <View layout={{ alignItems: 'flex-end', paddingLeft: '15%', paddingTop: t.space.lg }}>
-      <View layout={{ paddingHorizontal: t.space.md + 2, paddingVertical: t.space.sm + 2 }} style={{ background: over(t.c.wash, t.c.panel), cornerRadius: t.radius.bubble }}>
-        <Txt variant="read" tone="textSecondary">{answeredText(item.prompt, item.answers, item.answeredBy)}</Txt>
-      </View>
+    <View layout={OUTGOING}>
+      <MessageBubble text={answeredText(item.prompt, item.answers, item.answeredBy)} />
     </View>
   )
 }

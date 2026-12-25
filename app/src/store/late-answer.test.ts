@@ -18,6 +18,14 @@ describe('late answers', () => {
     ])
   })
 
+  test('restores saved approval labels without rewriting other answers', () => {
+    const question = 'Allow the omarx coder: git push?'
+    for (const [value, label] of [['job', 'This job'], ['once', 'Allow once'], ['reject', 'Reject']] as const) {
+      const text = lateAnswerText([{ id: 'a', question }, { id: 'b', question: 'What is the\nkey?' }], { a: value, b: 'job' })
+      expect(parseLateAnswer(text)).toEqual([{ question, answer: label }, { question: 'What is the\nkey?', answer: 'job' }])
+    }
+  })
+
   test('any other message is not one', () => {
     expect(parseLateAnswer('Hello there')).toBeNull()
     expect(parseLateAnswer('Reply from gg-coder:\n\nDone.')).toBeNull()

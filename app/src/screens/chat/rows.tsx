@@ -2,6 +2,7 @@ import { parseLateAnswer } from '../../store/late-answer'
 import { memo, useEffect, useRef, useState } from 'react'
 import { View, type ViewRef } from 'nitro-ui-renderer'
 import { AccessibleView, RichTextView } from 'app-ggtext'
+import { BLOCK_GAP, READ_LEADING } from '../../markdown/prose'
 import { displayStreamingMarkdown } from '../../markdown/streaming-markdown'
 import { workedFor } from '../../store/tool-summary'
 import { markerArt, whenLabel, type TimeLabel } from '../../store/turn'
@@ -12,7 +13,7 @@ import { elapsed } from './working'
 import type { Item, ToolsItem } from '../../store/types'
 import { CritterLine } from '../../ui/CritterLine'
 import { useTheme } from '../../theme'
-import { over, type PlayTintName } from '../../theme/tokens'
+import { BUBBLE_INSET, MessageBubble, OUTGOING } from './MessageBubble'
 import type { PlayBubble, PlayCritter } from '../../wire/protocol'
 import { DotFace } from '../../ui/DotFace'
 import { Glyph } from '../../ui/Glyph'
@@ -34,9 +35,6 @@ export { PlaySkinContext, type PlayFace, type PlaySkin } from './play-skin'
 /** Play's grey face, for a sender the room has no face for. */
 const GREY: PlayCritter = { body: 'wide', ears: 'cat', eyes: 'normal', tint: 'grey' }
 
-/** Inside a reply bubble, as inside yours. */
-const BUBBLE_PAD_X = 14
-const BUBBLE_PAD_Y = 10
 /**
  * A reply that isn't plain paragraphs takes the bubble's whole width. A code block, table or math would be
  * squeezed; a list, quote or heading row is measured before its marker's room comes off, so the bubble
@@ -49,7 +47,7 @@ function ReplyBubble({ wide, children }: { wide: boolean; children: React.ReactN
   const t = useTheme()
   return (
     <View
-      layout={{ alignSelf: wide ? 'stretch' : 'flex-start', maxWidth: '100%', paddingHorizontal: BUBBLE_PAD_X, paddingVertical: BUBBLE_PAD_Y }}
+      layout={{ alignSelf: wide ? 'stretch' : 'flex-start', maxWidth: '100%', ...BUBBLE_INSET }}
       style={{ background: t.c.wash, cornerRadius: t.radius.bubble }}
     >
       {children}
@@ -68,14 +66,14 @@ function PlayFromMark({ play, text, skin }: { play: PlayBubble; text: string; sk
   const work = play.kind === 'reply' && play.project && play.sessionPath && openCoder ? () => openCoder(play.project!, play.sessionPath!) : null
   const what = playFromCopy(play.kind, `${play.from}\n${text}`)
   return (
-    <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, minHeight: 32 }}>
+    <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, minHeight: TURN_LANE }}>
       <AccessibleView isElement role="text" label={`${what} ${face.name}`} layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs, flexShrink: 1 }}>
         <Txt variant="caption" tone="textMuted">{what}</Txt>
         <DotFace critter={face.critter} size={16} />
         <Txt variant="caption" tone="textSecondary" fontWeight="semibold" numberOfLines={1} layout={{ flexShrink: 1 }}>{face.name}</Txt>
       </AccessibleView>
       {work && (
-        <Tap onPress={work} label={`Open ${face.name}'s work`} layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs, minHeight: 36 }}>
+        <Tap onPress={work} label={`Open ${face.name}'s work`} layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs, minHeight: 44 }}>
           <Icon name="window" size={14} tone="textSecondary" />
           <Txt variant="meta" tone="textSecondary">Open work</Txt>
         </Tap>
@@ -89,12 +87,7 @@ function PlayFromMark({ play, text, skin }: { play: PlayBubble; text: string; sk
  * while they run), only how the turn went and when.
  */
 export function ToolsTurnEnd({ item, at }: { item: ToolsItem; at?: number }) {
-  return (
-    <View>
-      {item.turnMs !== undefined && <Txt variant="meta" tone="textMuted">{workedFor(item.turnMs, item.tools)}</Txt>}
-      {at !== undefined && <TurnFoot at={at} />}
-    </View>
-  )
+  return <TurnFoot at={at} worked={item.turnMs !== undefined ? workedFor(item.turnMs, item.tools) : undefined} />
 }
 
 // ── rows ──
@@ -103,53 +96,37 @@ function UserRow({ item, queueId, onCancelQueued }: { item: Extract<Item, { kind
   const skin = usePlaySkin()
   if (item.play) return <PlayFromMark play={item.play} text={item.text} skin={skin} />
   const images = !item.kenSent && !item.command && item.images?.length ? item.images : null
-  const fill = skin ? t.play.tint[skin.tint] : over(t.c.wash, t.c.panel)
-  const ink = skin ? t.play.onTint : t.c.text
   // Ken's "Send to GG Coder" and a /command show a short label; the full prompt went to GG.
   const label = item.kenSent ? 'Sent to GG Coder' : item.command ? item.text.split(/\s/)[0]! : null
-  const ringed = item.queued || item.kenSent || item.ken
-  // A late answer to a question shows as your answer, under the question it answers.
-  const late = parseLateAnswer(item.text)
-  const text = late ? late.map((a) => a.answer).join('\n\n') : item.text
+  const reply = item.reply ?? parseLateAnswer(item.text)
+  // A Play approval can resume work immediately. Only show it waiting if it actually joined the queue.
+  const queued = item.queued && (!reply || queueId !== undefined)
   return (
-    // No spacing of its own: every row sits the chat's one row gap (Chat ROW_PAD) from the next.
-    <View layout={{ alignItems: 'flex-end', gap: t.space.xs, paddingLeft: '15%' }}>
+    <View layout={OUTGOING}>
       {images ? <ImageGrid images={images.map((src) => ({ src }))} align="flex-end" /> : null}
-      {item.queued && (
-        <View layout={{ flexDirection: 'row', alignItems: 'center', gap: 2, marginBottom: -t.space.sm, marginRight: -t.space.sm }}>
-          <Txt variant="meta" tone="textMuted">queued</Txt>
-          {queueId !== undefined && onCancelQueued && (
-            <Tap onPress={() => onCancelQueued(queueId)} label="Cancel queued message" layout={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
-              <Icon name="close" size={14} tone="textMuted" />
-            </Tap>
-          )}
-        </View>
-      )}
-      {late && (
-        <Txt variant="meta" tone="textMuted" numberOfLines={1} textAlign="end" layout={{ paddingHorizontal: t.space.md + 2, marginBottom: 2 }}>{late.length === 1 ? `Answer to “${late[0]!.question}”` : `Answers to ${late.length} questions`}</Txt>
-      )}
-      {(label || text.trim() !== '') && (
-        <View
-          layout={{ paddingHorizontal: t.space.md + 2, paddingVertical: t.space.sm + 2, ...(ringed ? { borderWidth: 1 } : {}) }}
-          style={{ background: fill, cornerRadius: t.radius.bubble, opacity: item.queued ? 0.5 : 1, ...(ringed ? { borderColor: t.c.border } : {}) }}
-        >
-          {label ? (
-            <Txt variant="read" color={ink} fontWeight="semibold">{label}</Txt>
-          ) : (
-            <RichTextView runs={toTextRuns([{ text }])} fontSize={t.type.read} lineHeightMultiple={1.55} color={ink} codeBackground="rgba(0,0,0,0)" monoFont={t.mono} />
-          )}
-        </View>
+      {(label || item.text.trim() !== '') && (
+        <MessageBubble text={label ?? item.text} emphasized={!!label} reply={label ? null : reply} ringed={!!(item.kenSent || item.ken)} />
       )}
       {item.attachments?.length ? (
-        <View layout={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.xs, justifyContent: 'flex-end' }}>
+        <View layout={{ flexDirection: 'row', flexWrap: 'wrap', maxWidth: '100%', gap: t.space.xs, justifyContent: 'flex-end' }}>
           {item.attachments.map((a, i) => (
-            <AccessibleView key={i} isElement label={`Attached ${a.name}`} layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs, height: 26, paddingHorizontal: t.space.sm, borderWidth: 1 }} style={{ cornerRadius: t.radius.pill, borderColor: t.c.border }}>
+            <AccessibleView key={i} isElement label={`Attached ${a.name}`} layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs, maxWidth: '100%', minHeight: 26, paddingHorizontal: t.space.sm, borderWidth: 1 }} style={{ cornerRadius: t.radius.pill, borderColor: t.c.border }}>
               <Icon name={a.kind === 'video' ? 'play' : 'file'} size={14} tone="textMuted" />
-              <Txt variant="meta" tone="text" numberOfLines={1}>{a.name}</Txt>
+              <Txt variant="meta" tone="text" numberOfLines={1} layout={{ flexShrink: 1 }}>{a.name}</Txt>
             </AccessibleView>
           ))}
         </View>
       ) : null}
+      {queued && (
+        <View layout={{ flexDirection: 'row', alignItems: 'center', minHeight: TURN_LANE, paddingRight: queueId === undefined ? BUBBLE_INSET.paddingHorizontal : 0 }}>
+          <Txt variant="meta" tone="textMuted">Queued</Txt>
+          {queueId !== undefined && onCancelQueued && (
+            <Tap onPress={() => onCancelQueued(queueId)} label="Cancel queued message" layout={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name="close" size={14} tone="textSecondary" />
+            </Tap>
+          )}
+        </View>
+      )}
     </View>
   )
 }
@@ -166,9 +143,10 @@ function AssistantRow({ item, turn }: { item: Extract<Item, { kind: 'assistant' 
   // Still marked live here means the run was cut off: its unfinished end is made safe to show.
   const text = item.live === true ? displayStreamingMarkdown(item.text) : item.text
   const skin = usePlaySkin()
+  const t = useTheme()
   // `[DONE:n]` markers read as "Step n completed" rows between the reply's text.
   const reply = hasDoneMarker(text) ? (
-    <View>
+    <View layout={{ gap: BLOCK_GAP }}>
       {segmentDoneMarkers(text).map((seg, i) => (seg.kind === 'done' ? <StepDone key={i} n={seg.stepNum} /> : <Markdown key={i} text={seg.text} />))}
     </View>
   ) : (
@@ -178,14 +156,14 @@ function AssistantRow({ item, turn }: { item: Extract<Item, { kind: 'assistant' 
   // In Play an agent speaks in plain bubbles, like a DM. No face beside them: its face shows only while it works.
   if (skin)
     return (
-      <View layout={{ gap: 2 }}>
+      <View layout={{ gap: t.space.xs }}>
         <ReplyBubble wide={WIDE_REPLY.test(text)}>{reply}</ReplyBubble>
-        {foot && <View layout={{ paddingLeft: BUBBLE_PAD_X }}>{foot}</View>}
+        {foot && <View layout={{ paddingLeft: BUBBLE_INSET.paddingHorizontal }}>{foot}</View>}
       </View>
     )
   // One shape with or without the foot: a turn ending mustn't remount the reply.
   return (
-    <View>
+    <View layout={{ gap: t.space.xs }}>
       {reply}
       {foot}
     </View>
@@ -282,9 +260,9 @@ function ShellRow({ item }: { item: Extract<Item, { kind: 'shell' }> }) {
 function StepDone({ n }: { n: number }) {
   const t = useTheme()
   return (
-    <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingVertical: t.space.xs }}>
+    <View layout={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
       <Icon name="tick" size={16} tone="textSecondary" />
-      <Txt variant="body" tone="textSecondary" lineHeight={Math.round(13 * 1.6)}>{`Step ${n} completed`}</Txt>
+      <Txt variant="body" tone="textSecondary">{`Step ${n} completed`}</Txt>
     </View>
   )
 }
@@ -388,7 +366,7 @@ export const ItemRow = memo(function ItemRow({ item, turn, extra, slots }: { ite
       return (
         <View layout={{ gap: t.space.sm }}>
           <Txt variant="title" tone="bright" mono>{extra?.planOutcome ? PLAN_OUTCOME_WORD[extra.planOutcome] : 'PLAN MODE'}</Txt>
-          {item.reason ? <Txt variant="body" tone="textSecondary" lineHeight={21}>{item.reason}</Txt> : null}
+          {item.reason ? <Txt variant="body" tone="textSecondary">{item.reason}</Txt> : null}
         </View>
       )
     case 'plan_decision': {
@@ -406,7 +384,7 @@ export const ItemRow = memo(function ItemRow({ item, turn, extra, slots }: { ite
         <RichTextView
           runs={toTextRuns([{ text: 'Task: ', color: t.c.textMuted }, { text: item.title, bold: true, color: t.c.text }])}
           fontSize={t.type.body}
-          lineHeightMultiple={t.type.readLeading}
+          lineHeightMultiple={READ_LEADING}
           color={t.c.text}
         />
       )
@@ -435,7 +413,6 @@ export interface TurnEnd {
   at?: number | undefined
 }
 
-/** The turn's "Worked for …" and its time ("9:41 AM"); the desktop shows the time on hover, the phone always. */
 /**
  * The turn's lane (desktop --turn-lane): the working line's slot under the chat and a finished turn's
  * time are the same height, so one can take the other's place without moving the chat.
@@ -443,13 +420,12 @@ export interface TurnEnd {
 export const TURN_LANE = 28
 
 function TurnFoot({ worked, at }: TurnEnd) {
-  const t = useTheme()
   return (
     <View>
-      {worked !== undefined && <Txt variant="meta" tone="textMuted" layout={{ paddingTop: t.space.sm }}>{worked}</Txt>}
+      {worked !== undefined && <Txt variant="meta" tone="textMuted">{worked}</Txt>}
       {at !== undefined && (
         <View layout={{ height: TURN_LANE, justifyContent: 'center' }}>
-          <Txt variant="caption" tone="textMuted" fontWeight="medium">{whenLabel(at, Date.now())}</Txt>
+          <Txt variant="meta" tone="textMuted" fontWeight="medium">{whenLabel(at, Date.now())}</Txt>
         </View>
       )}
     </View>

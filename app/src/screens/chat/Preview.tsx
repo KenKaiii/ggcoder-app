@@ -109,7 +109,7 @@ function Mermaid({ source, body }: { source: string; body: Extract<PreviewBody, 
   const [showSource, setShowSource] = useRememberedToggle(contentKey('mermaid', source), false)
   if (body.kind === 'failed') {
     return (
-      <View layout={{ gap: t.space.sm, marginVertical: t.space.xs }}>
+      <View layout={{ gap: t.space.sm }}>
         {/* ui-design: keep middot-join — the desktop MermaidBlock's own failure line and "source · copy" rule (the user's Ruled design-lab pick) */}
         <Text font={t.mono} fontSize={12} lineHeight={17} color={t.c.textMuted}>{`× couldn't draw this · ${body.error}`}</Text>
         <Source text={source} />
@@ -118,7 +118,7 @@ function Mermaid({ source, body }: { source: string; body: Extract<PreviewBody, 
     )
   }
   return (
-    <View layout={{ gap: t.space.sm, marginVertical: t.space.xs }}>
+    <View layout={{ gap: t.space.sm }}>
       {showSource ? <Source text={source} /> : <Diagram diagram={body.diagram} background={t.c.panel} />}
       <MermaidRule source={source} showSource={showSource} onToggleSource={() => setShowSource(!showSource)} />
     </View>

@@ -1,12 +1,23 @@
 import { describe, expect, test } from 'bun:test'
 import { parseBlocks } from './parse'
-import { BLOCK_GAP, ITEM_GAP, ITEM_STEP, ITEM_TEXT, proseRuns, segmentBlocks } from './prose'
+import { BLOCK_GAP, ITEM_GAP, ITEM_STEP, ITEM_TEXT, READ_LEADING, gapBefore, proseRuns, segmentBlocks } from './prose'
 
 describe('prose segments', () => {
   test('paragraphs, headings and bullets share a view; code, tables, quotes and step rows stand alone', () => {
     const blocks = parseBlocks('# Title\n\nSome text.\n\n- one\n- two\n\n```ts\nx\n```\n\nAfter.\n\n1. step\n2. step\n\n> quoted\n\nEnd.')
     const segs = segmentBlocks(blocks)
     expect(segs.map((s) => (s.kind === 'prose' ? `prose×${s.blocks.length}@${s.at}` : `${s.block.type}@${s.at}`))).toEqual(['prose×4@0', 'code@4', 'prose×1@5', 'item@6', 'item@7', 'quote@8', 'prose×1@9'])
+  })
+
+  test('prose and standalone blocks share the thread spacing without a leading gap', () => {
+    const blocks = parseBlocks('Start\n\n```ts\nx\n```\n\n> quote\n\n---\n\n- first\n- second\n\nEnd')
+    expect(blocks.map((block, i) => gapBefore(blocks[i - 1], block))).toEqual([0, 16, 16, 16, 16, 8, 16])
+    const last = segmentBlocks(blocks).at(-1)
+    if (last?.kind !== 'prose') throw new Error('expected prose')
+    const runs = proseRuns(last.blocks)
+    expect(runs.find((r) => r.text === 'first')).toMatchObject({ gapBefore: 0, leading: READ_LEADING })
+    expect(runs.find((r) => r.text === 'second')).toMatchObject({ gapBefore: 8, leading: READ_LEADING })
+    expect(runs.find((r) => r.text === 'End')).toMatchObject({ gapBefore: 16, leading: READ_LEADING })
   })
 
   test('one text: a newline ends each block, gaps and indents ride on the runs', () => {

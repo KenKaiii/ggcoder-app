@@ -32,22 +32,27 @@ final class PushDelegate: NSObject, UNUserNotificationCenterDelegate {
     completionHandler(0)
   }
 
-  @concurrent nonisolated func userNotificationCenter(
+  // The completion-handler form, finished on main: the async form's thunk trapped on a cold launch from a tap.
+  nonisolated func userNotificationCenter(
     _ center: UNUserNotificationCenter,
-    didReceive response: UNNotificationResponse
-  ) async {
+    didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping @Sendable () -> Void
+  ) {
     let info = response.notification.request.content.userInfo
     var tap: [String: String] = [:]
     // `gg`: what the extension opened; `sealed`: the original, for when it couldn't.
     if let gg = info["gg"] as? String { tap["gg"] = gg }
     if let sealed = info["sealed"] as? String { tap["sealed"] = sealed }
-    guard !tap.isEmpty, let data = try? JSONSerialization.data(withJSONObject: tap),
-      let text = String(data: data, encoding: .utf8)
-    else { return }
-    await MainActor.run {
-      UserDefaults.standard.set(text, forKey: "gg.pendingPushTap")
-      UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "gg.pendingPushTapAt")
-      NotificationCenter.default.post(name: Notification.Name("GGPushTap"), object: text)
+    let text = tap.isEmpty
+      ? nil
+      : (try? JSONSerialization.data(withJSONObject: tap)).flatMap { String(data: $0, encoding: .utf8) }
+    DispatchQueue.main.async {
+      if let text {
+        UserDefaults.standard.set(text, forKey: "gg.pendingPushTap")
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "gg.pendingPushTapAt")
+        NotificationCenter.default.post(name: Notification.Name("GGPushTap"), object: text)
+      }
+      completionHandler()
     }
   }
 }

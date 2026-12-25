@@ -48,7 +48,8 @@ describe('ask flow', () => {
       { kind: 'ask', id: 3 },
     ]
     expect(phone.firstOpenAskId(items)).toBe(3)
-    expect(phone.answeredText(prompt, { a: '2', m: ['One', '2'] }, 'ken')).toBe('Ken: 2 · One, 2')
+    expect(phone.answeredText(prompt, { a: '2', m: ['One', '2'] }, 'ken')).toBe('Ken: Two · One, Two')
+    expect(phone.answeredText(prompt, { a: 'another choice', t: '2' })).toBe('another choice · 2')
   })
 })
 

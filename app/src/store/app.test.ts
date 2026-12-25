@@ -117,6 +117,18 @@ describe('AppStore', () => {
     expect(store.getState().sessions[key]!.sessionPath).toBe('/s/b.jsonl')
   })
 
+  test('Play answers keep their option labels without changing what is sent or queued', async () => {
+    const { store, pc } = await setup()
+    const key = await store.openSession({ cwd: '/p' })
+    const question = 'Which plans?'
+    const questions = [{ id: 'plans', question, kind: 'multi' as const, options: [{ label: 'Starter', value: 's' }, { label: 'Plus', value: 'p' }] }]
+    await store.answerRequest({ sessionId: 'sid1', askId: 'q1', questions }, { plans: ['s', 'p'] }, key)
+    expect(pc.received.find((m) => m.t === 'req' && m.path === '/play/answer')).toMatchObject({ body: { answers: { plans: ['s', 'p'] } } })
+    const last = store.getState().sessions[key]!.view.items.at(-1)
+    expect(last).toMatchObject({ kind: 'user', reply: [{ question, answer: 'Starter, Plus' }] })
+    expect(last?.kind === 'user' && last.text).toContain('→ s, p')
+  })
+
   test("an answer that doesn't reach the computer opens the question again", async () => {
     const { store, pc } = await setup()
     const key = await store.openSession({ cwd: '/p' })

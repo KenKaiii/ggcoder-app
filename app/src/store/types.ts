@@ -96,6 +96,7 @@ export type Item =
       attachments?: { kind: 'file' | 'video'; name: string }[]
       command?: boolean
       queued?: boolean
+      reply?: { question: string; answer: string }[]
       ken?: boolean
       kenSent?: boolean
       /** A Play message delivered to this thread (a job or notice), or a coder's reply. */

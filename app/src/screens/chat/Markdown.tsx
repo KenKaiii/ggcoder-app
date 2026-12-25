@@ -84,7 +84,7 @@ function PromptCard({ body, ready }: { body: string; ready: boolean }) {
               }
       }
     >
-      <Txt variant="body" tone="text" lineHeight={22}>{text}</Txt>
+      <Txt variant="body" tone="text">{text}</Txt>
     </ChatCard>
   )
 }
@@ -104,7 +104,7 @@ function MathBlock({ tex, text }: { tex: string; text?: string | null }) {
   if (shown === null) return <CodeBlock lang="latex" text={tex} />
   return (
     <AccessibleView isElement label={shown.replace(/\n/g, ', ')}>
-      <ScrollView showsHorizontalScrollIndicator={false} layout={{ flex: 0, flexDirection: 'row', marginVertical: t.space.xs }}>
+      <ScrollView showsHorizontalScrollIndicator={false} layout={{ flex: 0, flexDirection: 'row' }}>
         {/* Sans at the read size runs under 0.62em a character; the content needs a width to scroll. */}
         <ScrollViewContent layout={{ width: Math.ceil(Math.max(...shown.split('\n').map((l) => Array.from(l).length)) * t.type.read * 0.62), flexGrow: 1, justifyContent: 'center', flexDirection: 'row' }}>
           <View layout={{ gap: 2 }}>
@@ -143,12 +143,12 @@ function Table({ rows }: { rows: string[][] }) {
             <Txt variant="body" color={mark === 'yes' ? t.c.success : t.c.textMuted}>{raw.trim()}</Txt>
           </AccessibleView>
         ) : plain ? (
-          <Txt variant="body" color={r === 0 ? t.c.textMuted : t.c.textSecondary} lineHeight={Math.round(t.type.body * 1.45)}>{runsText(runs)}</Txt>
+          <Txt variant="body" color={r === 0 ? t.c.textMuted : t.c.textSecondary}>{runsText(runs)}</Txt>
         ) : (
           <RichTextView
             runs={toTextRuns(r === 0 ? runs.map((run) => ({ ...run, color: t.c.textMuted })) : runs)}
             fontSize={t.type.body}
-            lineHeightMultiple={1.45}
+            lineHeightMultiple={t.type.readLeading}
             color={r === 0 ? t.c.textMuted : t.c.textSecondary}
             linkColor={t.c.text}
             codeBackground={code}
@@ -393,7 +393,7 @@ export const Markdown = memo(function Markdown({ text, ink = false }: { text: st
           case 'table':
             return <Table key={i} rows={b.rows} />
           case 'rule':
-            return <View key={i} layout={{ height: 1, marginVertical: t.space.sm }} style={{ background: mix(t.c.panel, t.c.text, 0.1) }} />
+            return <View key={i} layout={{ height: 1 }} style={{ background: mix(t.c.panel, t.c.text, 0.1) }} />
           case 'math':
             return <MathBlock key={i} tex={b.tex} text={b.text} />
         }

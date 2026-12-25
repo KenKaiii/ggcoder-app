@@ -1,13 +1,14 @@
 // Prose blocks that share one text view. A reply's paragraphs, headings and bullets each cost a native
 // text view (about 2ms to make, fill and measure); a run of them drawn as one view, with paragraph
 // styles for the gaps and indents, costs one.
+import { space } from '../theme/tokens'
 import type { Block, Run } from './parse'
 
-/** The reply's reading measure (desktop .assistant-text): 1.7 line height, a 1em gap between blocks, half that between bullets. */
-export const READ_LEADING = 1.7
+// Chat uses the same reading measure for both sides of the conversation.
+export const READ_LEADING = 1.6
 export const HEADING_LEADING = 1.3
-export const BLOCK_GAP = 15
-export const ITEM_GAP = 7
+export const BLOCK_GAP = space.lg
+export const ITEM_GAP = space.sm
 /** A nested item steps in this far a level; its text starts this far past its marker. */
 export const ITEM_STEP = 16
 export const ITEM_TEXT = 24

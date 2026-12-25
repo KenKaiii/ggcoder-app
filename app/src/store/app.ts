@@ -21,6 +21,7 @@ import type {
   PushEnv,
 } from '../wire/protocol'
 import { itemsFromHistory, type HistoryEntry } from './history'
+import { answerLabel } from './ask-flow'
 import { lateAnswerText } from './late-answer'
 import { parseMemorySnapshot } from './play-memory'
 import { fetchRecording, type MediaPart, type RecordingPlayer } from './media'
@@ -628,11 +629,13 @@ export class AppStore {
 
   /** Answer a captain's or coder's open question from the Needs-you sheet. */
   /** Answers a Play question. `key`: the thread it was answered in, which shows the answer as your message. */
-  async answerRequest(request: Pick<PlayRequest, 'sessionId' | 'askId'> & { questions?: readonly { id: string; question: string }[] }, answers: AskAnswers, key?: string): Promise<void> {
+  async answerRequest(request: Pick<PlayRequest, 'sessionId' | 'askId'> & { questions?: PlayRequest['questions'] }, answers: AskAnswers, key?: string): Promise<void> {
     await this.home('POST', '/play/answer', { sessionId: request.sessionId, askId: request.askId, answers })
     if (key && request.questions?.length) {
       const text = lateAnswerText(request.questions, answers)
-      this.view(key, (v) => addAnswerMessage(v, text, this.now()))
+      // Keep the wire text for queue matching; the bubble shows the labels the user picked.
+      const reply = request.questions.map((q) => ({ question: q.question, answer: answerLabel(q, answers[q.id]) }))
+      this.view(key, (v) => addAnswerMessage(v, text, this.now(), reply))
     }
   }
 }

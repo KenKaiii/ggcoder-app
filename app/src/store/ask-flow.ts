@@ -137,13 +137,15 @@ export function firstOpenAskId<T extends { kind: string; id: number; sent?: bool
   return items.find((it) => it.kind === 'ask' && !it.sent && !it.cancelled)?.id ?? null
 }
 
+export function answerLabel(q: AskQuestion, answer: string | string[] | undefined): string {
+  const label = (value: string) => q.options?.find((o) => askValueOf(o) === value)?.label ?? value
+  return Array.isArray(answer) ? answer.map(label).join(', ') : label(answer ?? '')
+}
+
 /** The answered bubble's words (desktop AskBand): each answer, joined with a dot. */
 export function answeredText(prompt: AskUserPrompt, answers: AskAnswers | undefined, by?: 'ken'): string {
   const text = prompt.questions
-    .map((q) => {
-      const v = answers?.[q.id]
-      return Array.isArray(v) ? v.join(', ') : v
-    })
+    .map((q) => answerLabel(q, answers?.[q.id]))
     .filter(Boolean)
     .join(' · ')
   return by === 'ken' ? `Ken: ${text}` : text

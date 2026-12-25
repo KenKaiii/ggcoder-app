@@ -9,7 +9,7 @@ import type { OpenSession } from '../../store/app'
 import { coderCritter, folderName, playThreadOf, type PlayThread } from '../../store/play'
 import type { Item, QueuedMessage, SessionView } from '../../store/types'
 import { useTheme } from '../../theme'
-import { over } from '../../theme/tokens'
+import { over, space } from '../../theme/tokens'
 import { Button, Glass, ROUND_KEY, RoundKey } from '../../ui/Button'
 import { DotFace } from '../../ui/DotFace'
 import { FROST_REACH, HEAD } from '../../ui/FloatingHead'
@@ -116,7 +116,7 @@ function ItemCell({ item, turn, extra }: { item: Item; turn: TurnEnd | undefined
 }
 
 /** Each item row's top and bottom padding (t.space.sm). */
-const ROW_PAD = 8
+const ROW_PAD = space.sm
 
 type WorkState = 'working' | 'waiting' | 'stopping' | 'retrying' | 'interrupted'
 

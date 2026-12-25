@@ -167,7 +167,7 @@ desktop's darker coral, chosen so it holds 4.5:1 on paper.
 - Sizes: caption 11, meta 12, body 14, read 15, title 16, large 20, code 13,
   and display 38 at medium weight for the app's name on onboarding's Welcome step only.
   All scale with Dynamic Type.
-- Line height is 1.7 for replies (1.55 in your bubble), 1.45 for other reading
+- Line height is 1.6 for messages and replies, 1.45 for other reading
   and 1.3 for controls and headings.
 
 **Spacing:** the desktop's 2 pt step: 4, 8, 12, 16, 20, 24. The screen gutter
@@ -253,7 +253,7 @@ glyph.
   line wait for the next line. The ink paints through TextKit 2 rendering
   attributes, so a line never lays out again for it. Reduce Motion shows the
   text as it arrives.
-- **ASCII (splash):** the icon's bead face condenses from dust (1.2 s), holds
+- **ASCII (splash):** the bead face condenses from dust (1.2 s), holds
   0.3 s, then dissolves (0.9 s) as the backdrop fades off the app. A cell whose
   shade ramp `" .·░▒▓█"` (beads `·•●`) gets denser goes hot
   (heat), then warm (55% heat), then plain, over 0.7 s.
@@ -322,11 +322,12 @@ glyph.
   in its first render (state belongs to the message, not the cell), so it is
   never measured at the last message's height.
 - **User bubble:** the thread's tint (wash outside Play), radius 18,
-  right-aligned, max 85% wide, `playOnTint` ink, line height 1.55, 24 pt above
-  each of your turns. A /command shows its name and a Ken prompt sent from his
-  card shows "Sent to GG Coder", both in semibold. Queued: "queued" in dim
-  above it with a 44 pt ×, which cancels it, and the bubble at half opacity
-  with a border ring. Attachments are pills with a file icon and a border ring.
+  right-aligned, max 85% wide, `playOnTint` ink, 14 × 10 inside. Transcript rows
+  share one 16 pt gap, including answers and cards. A /command shows its name and a Ken prompt sent from his
+  card shows "Sent to GG Coder", both in semibold. Answers pair each question
+  with its chosen label inside the bubble. Queued messages stay readable with
+  a dim “Queued” footer below the attachments and a 44 pt × when cancellable.
+  Attachments are pills with a file icon and a border ring.
   Images sit above the bubble.
 - **Reply bubble** (desktop `.play-own` / `.play-msg .assistant-text`): in Play,
   an agent's reply sits in a bubble on the wash, radius 18, 14 × 10 inside,
@@ -414,7 +415,7 @@ glyph.
   "Interrupted" and "Waiting for you" replace the word, the last two in text
   and still. During Ken's own turn it is his.
 - **Assistant reply:** no box. GGText markdown at read size (15) with line
-  height 1.7 and 15 pt between blocks, 7 pt between a list's items; headings
+  height 1.6 and 16 pt between blocks, 8 pt between a list's items; headings
   in text, bold, at 1.3, 1.18 and 1.08 with 1.3 leading; links in text,
   underlined; inline code in Cascadia on wash strong; italics in text
   secondary; a quote's rule at 18% ink; a rule at 10% ink. Top-level numbered
@@ -559,8 +560,8 @@ glyph.
   - Free text goes in the composer's own input, whose placeholder says what to
     do ("Type your own answer, or pick an option above"). `+` and attachments
     hide, and Send becomes Back (`sm`) and Next or Submit (`sm` primary).
-  - In the chat an open question draws nothing. Answered, it leaves one quiet
-    bubble on the right with the answers ("Ken: …" when Ken answered);
+  - In the chat an open question draws nothing. Answered, it leaves one
+    bubble in your usual colour on the right with the answers ("Ken: …" when Ken answered);
     cancelled, the muted line "This question was cancelled, so it no longer
     needs an answer."
   - The Needs you sheet has no composer: its option rows answer a single
